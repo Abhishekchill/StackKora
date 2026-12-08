@@ -1,0 +1,71 @@
+# Intake Gate (working name)
+
+A GitHub App that checks outside pull requests against a project's own rules, then
+gives maintainers a short, fair, review-ready queue. Built by one developer.
+
+Full requirements, architecture, security and roadmap: `docs/FOUNDATION.md`.
+Read it before planning any work. It is the source of truth for scope.
+
+## Current status
+
+- Phase: 2 (Infrastructure). Local skeleton exists; no product logic yet.
+- Decided on 8 December 2026: no AI-written questions in the first release; limit
+  PRs that are `ready` at once; 15 hours a week.
+- Next: CI, database, test GitHub App and the five GitHub assumptions.
+
+Update this section when a decision is made or a phase ends. Record decisions in
+`docs/FOUNDATION.md` too.
+
+## How to work with me
+
+- Work in small stages. Before writing code, explain in simple language what we
+  are building and why, then wait for my go-ahead.
+- Inspect existing files before changing them. Never assume that a dependency,
+  API or setting exists; check it.
+- After each stage, tell me how to run and test it, and what result to expect.
+- Do not start the next phase until its gate in the roadmap has passed.
+- If there are real alternatives, compare them briefly and recommend one.
+- Challenge my ideas when you see a better option. Ask before major decisions.
+- Do not add features outside the first-release list without asking.
+- Update the docs in the same change as the behaviour.
+- Ask before committing, pushing, deploying or creating anything on GitHub.
+
+## Planned stack
+
+TypeScript (strict), Node 26 LTS, pnpm workspaces, Octokit, Fastify, Postgres,
+pg-boss, Kysely with SQL migrations, Zod, Vitest, ESLint, Pino, Sentry.
+
+Check current stable versions before installing. Keep dependencies few.
+
+## Planned layout
+
+- `packages/engine`: rules and queue logic. No network, database or clock access.
+- `packages/github`: reads facts from GitHub and writes status back
+- `apps/server`: webhooks, jobs, database
+- `apps/cli`: `backtest` and `validate`
+
+Dependencies point towards the engine, never away from it.
+
+## Rules that must never be broken
+
+- Never run contributor code on our server.
+- Never close a pull request automatically.
+- Read the contract file only from the default branch.
+- Verify the webhook signature on the raw request body before parsing it.
+- Treat all PR titles, descriptions, branch names and file names as hostile input.
+- Never commit secrets. Keep `.env` and `*.pem` in `.gitignore`, and never print
+  the app's private key.
+- Missing information is "unknown", never a pass.
+- Ask for the smallest GitHub permissions that work.
+
+## Commands
+
+Run `nvm use` first (Node 26, from `.nvmrc`).
+
+- `pnpm install`
+- `pnpm typecheck`
+- `pnpm test`
+- `pnpm lint`
+
+There is nothing to run yet. TypeScript stays on 6.0 until typescript-eslint
+supports 7.

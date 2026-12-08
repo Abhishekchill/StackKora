@@ -1,0 +1,5 @@
+{
+  "name": "@intake-gate/github",
+  "private": true,
+  "type": "module"
+}

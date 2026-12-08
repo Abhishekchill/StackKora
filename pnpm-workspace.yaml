@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Refuse to install on the wrong Node version.
+engineStrict: true

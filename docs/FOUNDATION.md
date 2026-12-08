@@ -1,0 +1,288 @@
+# Maintainer Intake Gate: Phase 1 Foundation
+
+8 December 2026 · Abhishek
+
+**Build a GitHub App that turns a project's outside pull requests into a short, fair, review-ready queue.** It keeps the original idea: contributors do the checking work, and the door stays open to newcomers.
+
+## Decisions made
+
+Decided by the owner on 8 December 2026.
+
+1. **AI questions.** The first release ships without them. Projects can plug in an existing quiz tool as a required check.
+2. **Review budget.** A limit on how many PRs are `ready` at once, not a count of reviews per week.
+3. **Time.** 15 hours a week.
+
+## Product requirements
+
+**Vision.** Open-source projects stay open to strangers without using up their maintainers' time.
+
+**Problem.** AI made pull requests (PRs) almost free to write, but a person still has to review each one. Volume now exceeds review time on busy projects.
+
+**Promise.** A maintainer opens one list and sees only outside PRs that meet the project's own rules, in a fair order. A contributor always knows what is missing or where they stand.
+
+| User | Their problem | What they get |
+| --- | --- | --- |
+| Maintainer of a busy public repo | Can't tell which outside PRs deserve time | A short `ready` list |
+| First-time contributor | Silence, or a rejection without a reason | Exact next steps and a queue position |
+| Trusted contributor | Extra process | Skips the gate |
+
+### First release
+
+1. A contract file holding the project's rules.
+2. Seven fixed rules, with no AI involved.
+3. One comment that updates itself, one check result and one status label.
+4. A review queue with a limited number of slots.
+5. Exemptions and a maintainer override.
+6. Observe mode, which reports without commenting or labelling.
+7. A command-line backtest that tries a contract on past PRs.
+
+### Later, when users ask
+
+- First-party "explain your change" questions
+- AI comparison of a change with its issue
+- Automatic CI approval
+- GitLab and Forgejo
+- Security-report triage
+- A web dashboard
+
+### Not planned
+
+- **AI-authorship detection.** It penalises good AI-assisted work.
+- **Shared reputation scores.** They label people across projects they never joined.
+- **Closing PRs automatically.** A wrong close costs more trust than it saves time.
+
+### Success criteria
+
+| Measure | Target |
+| --- | --- |
+| Partner projects that move from observe to enforce | 2 of 3 |
+| Good outside PRs wrongly held, as judged by maintainers | Under 5% |
+| Time from a PR event to an updated status | 95% within 60 seconds |
+| Outside projects installed 60 days after launch | 10 |
+| Partner maintainers who say it saves them time after 4 weeks | 2 of 3 |
+
+## How it behaves
+
+Every outside PR carries one clear status, and only `ready` asks for a maintainer's review.
+
+```text
+PR opened or updated
+  -> Exempt or overridden? yes -> skips rules and queue, uses no slot
+  -> Rules met?
+       no  -> needs-work (exact fixes listed) -> author fixes -> start again
+       yes -> CI passed?
+                held by GitHub -> approve-ci (maintainer clicks) -> check CI again
+                failed         -> needs-work
+                running or unreadable -> pending (never a pass)
+                yes            -> waiting (position shown)
+                                    -> slot opens -> ready (maintainer reviews)
+```
+
+Draft PRs are ignored until the author marks them ready.
+
+**The CI step matters most for newcomers.** GitHub holds a first-time contributor's CI until a maintainer approves it. The gate runs its other rules first, so maintainers only click approve for PRs that already meet them.
+
+### The seven rules
+
+| Rule | Passes when | Default |
+| --- | --- | --- |
+| Accepted issue | The PR closes an open issue that carries the `accepted` label | On |
+| Size | Changed files and lines are within limits | On |
+| Protected paths | No CI or other protected files are touched | On |
+| Required checks | The named CI checks pass on the latest commit | On |
+| Tests changed | Source changes come with test changes | Off |
+| AI disclosure | The PR description answers the project's AI-use question | Off |
+| Competing PR | No other open PR closes the same issue | Warn only |
+
+Competing PRs only trigger a warning, because a hard block would let a careless PR claim an issue and shut out a better one.
+
+### Queue rules
+
+- The project sets a number of `ready` slots, for example 5.
+- Order follows the time a PR first passed. Later pushes keep that place.
+- A slot frees up when a PR is merged, closed, fails a rule or has changes requested.
+- After requested changes, a PR is eligible again after a new push or a re-requested review. Once it passes, it returns to its old place.
+- If all slots are full when it returns, it goes to the front of `waiting`. The limit is never exceeded.
+- Exempt PRs use no slot.
+
+### The contract file
+
+This is a draft of `.github/intake-gate.yml`. The app always reads it from the default branch, so a PR can't change its own rules.
+
+```yaml
+version: 1
+mode: observe            # observe | enforce
+review_slots: 5
+
+exempt:
+  merged_prs: 2          # skip after 2 merged PRs here
+  users: [trusted-dev]
+  vouched_file: .github/VOUCHED.td
+
+rules:
+  accepted_issue: { label: accepted }
+  size: { max_files: 20, max_lines: 600 }
+  protected_paths: [".github/workflows/**"]
+  required_checks: ["test", "lint"]
+  tests_changed: off
+  ai_disclosure: off
+  competing_pr: warn
+```
+
+Collaborators are always exempt. Anyone GitHub allows to apply labels can add `intake/override`, so the app needs no login system of its own. An overridden PR is treated like an exempt one: it skips both the rules and the queue and uses no slot, because a maintainer chose to look at it now.
+
+## Architecture
+
+The first release is one small service, one database and one command-line tool. GitHub is the user interface.
+
+```text
+GitHub --signed events--> Webhook receiver --job--> Worker <--> Policy engine
+GitHub <--facts in, status out--------------------> Worker
+Hourly repair job --queues missed PRs-------------> Worker
+App service <--jobs and state--> Postgres (no source code stored)
+GitHub --past PRs--> Backtest CLI <--> Policy engine (same package)
+```
+
+- **Webhook receiver:** verifies the signature, saves a job, replies at once.
+- **Worker:** gathers facts, posts status, manages review slots.
+- **Hourly repair job:** finds missed events and queues those PRs again.
+- **Policy engine:** takes facts and a contract, returns a decision and reasons. It has no network or database access, so the same inputs always give the same decision.
+
+### Technology choices
+
+| Need | Choice | Why | Passed over |
+| --- | --- | --- | --- |
+| Language | TypeScript (strict) on Node 26 LTS | GitHub's own libraries; one language for the app and CLI | Go: smaller binary, slower to build here |
+| GitHub access | Octokit | Maintained by GitHub; handles app tokens and signatures | Probot: hides details we need to control |
+| Web server | Fastify | Mature, and only three routes are needed | Next.js: no web pages to serve |
+| Database | Managed Postgres | Transactions keep the queue correct | SQLite: harder to host with backups |
+| Job queue | pg-boss | Runs inside Postgres, with retries | Redis: a second system to run |
+| Queries | Kysely with SQL migrations | Typed, and close to plain SQL | Prisma: more machinery than five tables need |
+| Validation | Zod | One schema for types and error messages | Hand-written checks |
+| Logs and errors | Pino and Sentry | Structured logs and alerts with little setup | Full tracing stack: too early |
+
+### Data model
+
+| Table | Holds | Linked to |
+| --- | --- | --- |
+| `installations` | GitHub account and suspension status | none |
+| `repositories` | Name, mode, contract version and errors | `installations` |
+| `pull_requests` | Number, author ID, latest commit, status, first-passed time | `repositories` |
+| `evaluations` | Each decision, its reasons, and the contract and engine versions | `pull_requests` |
+| `webhook_deliveries` | Delivery IDs, to ignore duplicates | none |
+
+`evaluations` is append-only, so it doubles as the audit log. pg-boss manages its own tables.
+
+### Interfaces
+
+| Interface | Purpose |
+| --- | --- |
+| `POST /webhooks/github` | Receives signed GitHub events |
+| `GET /healthz` | Shows the process is alive |
+| `GET /readyz` | Shows the database is reachable |
+| `intake-gate backtest owner/repo` | Tries a contract on past PRs |
+| `intake-gate validate` | Checks a contract file for mistakes |
+
+There is no public API, login or cache in the first release. Nothing needs them yet.
+
+### GitHub permissions
+
+| Permission | Level | Used for |
+| --- | --- | --- |
+| Metadata, Contents, Issues | Read | Contract file and linked issues |
+| Actions, Commit statuses | Read | CI results and runs awaiting approval |
+| Checks | Write | The gate's own result |
+| Pull requests | Write | Status comment and labels |
+
+Automatic CI approval would need [Actions write](https://docs.github.com/en/rest/actions/workflow-runs), so it stays out of the first release.
+
+## Security and reliability
+
+The service never runs contributor code, never stores source code, and works only on public repos in the first release.
+
+| Risk | Control |
+| --- | --- |
+| Forged webhook | Verify GitHub's signature on the raw request; limit body size; ignore repeated delivery IDs |
+| Stolen app key | Keep it in the host's secret store; short-lived tokens limited to one repo; written rotation steps |
+| PR edits its own rules | Read the contract from the default branch only |
+| PR edits CI to fake a pass | Hold PRs that touch protected paths; accept results only from the expected CI app |
+| Tests written to always pass | Not fully preventable. The gate stops low effort, not determined attackers, and the docs will say so |
+| `accepted` label applied by an issue template | Warn the project at setup, because outsiders could use it to skip approval |
+| Malicious text in titles or comments | Escape Markdown and mentions; never pass text to a shell |
+| Slow or hostile contract file | Limit file size; allow simple path patterns only, with no custom regular expressions |
+| Two events claim the last slot | Process each repo's queue one job at a time |
+| Compromised dependency | Lockfile, few dependencies, pinned Actions, automated alerts, signed releases |
+| Event floods | Combine repeated events per PR; cap work per repo |
+
+### When things fail
+
+- **Missed events.** GitHub allows 10 seconds to respond and [does not resend failed deliveries](https://docs.github.com/webhooks/using-webhooks/handling-failed-webhook-deliveries). The hourly repair job compares our records with GitHub and fixes gaps.
+- **GitHub limits.** An installation gets [at least 5,000 requests an hour, with content creation capped at 500](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Editing one comment and posting only on change keeps us well below that.
+- **Our outage.** Statuses go stale, but nothing is closed. The docs will advise against making the check mandatory for merging until a project trusts it.
+- **Broken contract file.** The gate keeps the last valid version and reports the error.
+- **Data loss.** Daily backups and a tested restore. Targets: lose at most 24 hours of data and recover within 4 hours.
+
+### Data kept
+
+The database holds GitHub IDs, PR numbers, statuses and decision reasons. Decisions are deleted after 90 days and delivery IDs after 30. Uninstalling removes a project's data within 30 days.
+
+## Engineering standards
+
+The code lives in one repository with four parts, and dependencies point one way: towards the engine.
+
+```text
+packages/engine    rules and queue logic, no network or database
+packages/github    reads facts from GitHub, writes status back
+apps/server        webhooks, jobs, database
+apps/cli           backtest and validate
+docs/              setup, contract reference, decision records
+```
+
+| Test type | What it proves |
+| --- | --- |
+| Unit | Every rule passes, fails and reports "unknown" correctly |
+| Generated cases | The queue never exceeds its slots or loses a PR |
+| Integration | Recorded GitHub events produce the right state in a real Postgres |
+| End to end | A real fork PR on a test repo moves from opened to `ready` |
+| Security | Bad signatures, repeats, oversized bodies and hostile text are rejected |
+
+A change merges only when type checks, linting, tests and the dependency scan pass. The engine keeps at least 95% branch coverage. Any behaviour change updates its documentation in the same PR.
+
+## Roadmap
+
+The work is estimated at 190 hours. In calendar time that is about 16 weeks at 15 hours a week, including the one-week run (Phase 5) and the 4-week partner trial (Phase 6). A phase starts only when the one before it passes its gate.
+
+| Phase | Work | Hours | Gate to move on |
+| --- | --- | --- | --- |
+| 1. Foundation | This document; maintainer interview script | 15 | The three decisions are made |
+| 2. Infrastructure | GitHub experiments, repository, CI, database, test app | 25 | All five GitHub assumptions are tested; CI is green |
+| 3a. Engine and backtest | Contract, rules, queue logic, CLI | 35 | Under 5% of merged outside PRs held across 5 repos, and every one explained |
+| 3b. GitHub App | Webhooks, jobs, status, queue, exemptions | 40 | 3 maintainers agree to a trial **before this starts**; a fork PR then completes the full flow |
+| 4. Testing | Load, failure and security testing; fixes | 30 | No open high-severity issue; restore tested |
+| 5. Deployment | Hosting, secrets, monitoring, backups, runbook | 20 | One week on our own repo without manual repair |
+| 6. Community | Partner trials, docs, backtest study, launch | 25 | 2 of 3 partners turn on enforcement |
+
+Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers something concrete to react to. If fewer than 3 of 10 want a trial, stop before 3b and rethink.
+
+**Backtest limits.** Old PRs were never asked to follow new rules. Each test contract will therefore copy the project's written rules from that period. Missing history is reported as "unknown", never as a pass.
+
+## Decision records
+
+| # | Decision | Reason | Cost accepted | Status |
+| --- | --- | --- | --- | --- |
+| 1 | GitHub App, not a GitHub Action | Gates built on `pull_request_target` are [now blocked by default in public repos](https://github.com/londonaicentre/FLIP/issues/2257) | We must host a service | Proposed |
+| 2 | No AI in the first release | Predictable decisions, no model cost, no prompt injection | Can't judge whether a change truly fits its issue | Accepted |
+| 3 | A fixed number of open slots, not N reviews a week | Slots adjust when maintainers are away; weekly quotas pile up | Differs from the original concept | Accepted |
+| 4 | Never close a PR automatically | Mistakes stay cheap and reversible | Open PR count doesn't fall by itself | Proposed |
+| 5 | GitHub as the interface | Nothing new to learn or secure | No charts or cross-repo view | Proposed |
+| 6 | Apache-2.0 licence, self-hostable | Easy for companies and foundations to adopt | Others may run a competing copy | Proposed |
+| 7 | Override and exemption skip both rules and queue | A maintainer chose to look at the PR now | Slots do not count this review work | Accepted |
+| 8 | Unfinished or unreadable CI shows `pending` | Missing information is never a pass | One more status to explain | Accepted |
+
+## GitHub assumptions to test
+
+- [ ] Pull requests write is enough to create and apply labels
+- [ ] The app can see when a fork's CI is waiting for approval
+- [ ] CI results can be tied to GitHub Actions, not just to a check name
+- [ ] The linked-issue data is reliable for fork PRs
+- [ ] Passing and failing statuses display clearly on fork PRs
