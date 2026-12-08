@@ -6,7 +6,7 @@ throwaway; the results recorded here are what we keep.
 ## Setup (once)
 
 1. **Test repository.** A new **public** repository, separate from the project,
-   for example `intake-gate-sandbox`, created with a README.
+   for example `stackkora-sandbox`, created with a README.
 2. **CI workflow.** Add `.github/workflows/ci.yml` to its default branch:
 
    ```yaml
@@ -41,8 +41,8 @@ throwaway; the results recorded here are what we keep.
 
    ```bash
    export APP_ID=123456                              # on the app's settings page
-   export APP_KEY_PATH="$HOME/.keys/intake-gate.pem" # the path, never the key
-   export REPO=your-name/intake-gate-sandbox
+   export APP_KEY_PATH="$HOME/.keys/stackkora.pem" # the path, never the key
+   export REPO=your-name/stackkora-sandbox
    node experiments/run.ts setup
    ```
 

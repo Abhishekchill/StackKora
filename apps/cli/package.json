@@ -1,5 +1,5 @@
 {
-  "name": "@intake-gate/cli",
+  "name": "@stackkora/cli",
   "private": true,
   "type": "module"
 }

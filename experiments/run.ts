@@ -98,5 +98,5 @@ if (command === 'status') {
   const allowed = ['success', 'failure', 'neutral', 'action_required', 'in_progress'];
   if (!conclusion || !allowed.includes(conclusion)) throw new Error(`Give one of: ${allowed.join(', ')}`);
   const pr = await pull();
-  await checkRun('intake-gate', pr.head.sha, conclusion);
+  await checkRun('stackkora', pr.head.sha, conclusion);
 }

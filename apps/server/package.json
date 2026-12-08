@@ -1,5 +1,5 @@
 {
-  "name": "@intake-gate/server",
+  "name": "@stackkora/server",
   "private": true,
   "type": "module"
 }

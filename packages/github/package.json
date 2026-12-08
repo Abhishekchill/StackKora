@@ -1,5 +1,5 @@
 {
-  "name": "@intake-gate/github",
+  "name": "@stackkora/github",
   "private": true,
   "type": "module"
 }

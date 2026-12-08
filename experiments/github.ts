@@ -28,7 +28,7 @@ export async function call(token: string, method: string, path: string, body?: o
     headers: {
       authorization: `Bearer ${token}`,
       accept: 'application/vnd.github+json',
-      'user-agent': 'intake-gate-experiments',
+      'user-agent': 'stackkora-experiments',
     },
     ...(body && { body: JSON.stringify(body) }),
   });

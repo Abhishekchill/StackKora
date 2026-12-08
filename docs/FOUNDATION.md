@@ -1,4 +1,4 @@
-# Maintainer Intake Gate: Phase 1 Foundation
+# StackKora: Phase 1 Foundation
 
 8 December 2026 · Abhishek
 
@@ -107,7 +107,7 @@ Competing PRs only trigger a warning, because a hard block would let a careless 
 
 ### The contract file
 
-This is a draft of `.github/intake-gate.yml`. The app always reads it from the default branch, so a PR can't change its own rules.
+This is a draft of `.github/stackkora.yml`. The app always reads it from the default branch, so a PR can't change its own rules.
 
 ```yaml
 version: 1
@@ -128,6 +128,8 @@ rules:
   ai_disclosure: off
   competing_pr: warn
 ```
+
+Status labels are `intake/ready`, `intake/needs-work` and so on, so contributors can tell what a label is about.
 
 Collaborators are always exempt. Anyone GitHub allows to apply labels can add `intake/override`, so the app needs no login system of its own. An overridden PR is treated like an exempt one: it skips both the rules and the queue and uses no slot, because a maintainer chose to look at it now.
 
@@ -180,8 +182,8 @@ GitHub --past PRs--> Backtest CLI <--> Policy engine (same package)
 | `POST /webhooks/github` | Receives signed GitHub events |
 | `GET /healthz` | Shows the process is alive |
 | `GET /readyz` | Shows the database is reachable |
-| `intake-gate backtest owner/repo` | Tries a contract on past PRs |
-| `intake-gate validate` | Checks a contract file for mistakes |
+| `stackkora backtest owner/repo` | Tries a contract on past PRs |
+| `stackkora validate` | Checks a contract file for mistakes |
 
 There is no public API, login or cache in the first release. Nothing needs them yet.
 
@@ -278,6 +280,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 6 | Apache-2.0 licence, self-hostable | Easy for companies and foundations to adopt | Others may run a competing copy | Proposed |
 | 7 | Override and exemption skip both rules and queue | A maintainer chose to look at the PR now | Slots do not count this review work | Accepted |
 | 8 | Unfinished or unreadable CI shows `pending` | Missing information is never a pass | One more status to explain | Accepted |
+| 9 | The product is named StackKora; labels keep the `intake/` prefix | The prefix tells contributors what a label means | Labels do not carry the product name | Accepted |
 
 ## GitHub assumptions to test
 

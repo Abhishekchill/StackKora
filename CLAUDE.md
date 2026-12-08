@@ -1,4 +1,4 @@
-# Intake Gate (working name)
+# StackKora
 
 A GitHub App that checks outside pull requests against a project's own rules, then
 gives maintainers a short, fair, review-ready queue. Built by one developer.
