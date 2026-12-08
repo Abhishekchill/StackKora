@@ -255,9 +255,9 @@ The work is estimated at 190 hours. In calendar time that is about 16 weeks at 1
 | Phase | Work | Hours | Gate to move on |
 | --- | --- | --- | --- |
 | 1. Foundation | This document; maintainer interview script | 15 | The three decisions are made |
-| 2. Infrastructure | GitHub experiments, repository, CI, database, test app | 25 | All five GitHub assumptions are tested; CI is green |
+| 2. Infrastructure | GitHub experiments, repository, CI, test app | 20 | All five GitHub assumptions are tested; CI is green |
 | 3a. Engine and backtest | Contract, rules, queue logic, CLI | 35 | Under 5% of merged outside PRs held across 5 repos, and every one explained |
-| 3b. GitHub App | Webhooks, jobs, status, queue, exemptions | 40 | 3 maintainers agree to a trial **before this starts**; a fork PR then completes the full flow |
+| 3b. GitHub App | Database first, then webhooks, jobs, status, queue, exemptions | 45 | 3 maintainers agree to a trial **before this starts**; a fork PR then completes the full flow |
 | 4. Testing | Load, failure and security testing; fixes | 30 | No open high-severity issue; restore tested |
 | 5. Deployment | Hosting, secrets, monitoring, backups, runbook | 20 | One week on our own repo without manual repair |
 | 6. Community | Partner trials, docs, backtest study, launch | 25 | 2 of 3 partners turn on enforcement |

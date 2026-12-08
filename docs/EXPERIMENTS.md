@@ -1,0 +1,118 @@
+# GitHub experiments (Phase 2)
+
+Five assumptions the design depends on. The scripts in `experiments/` are
+throwaway; the results recorded here are what we keep.
+
+## Setup (once)
+
+1. **Test repository.** A new **public** repository, separate from the project,
+   for example `intake-gate-sandbox`, created with a README.
+2. **CI workflow.** Add `.github/workflows/ci.yml` to its default branch:
+
+   ```yaml
+   name: ci
+   on: pull_request
+   permissions:
+     contents: read
+   jobs:
+     test:
+       runs-on: ubuntu-latest
+       steps:
+         - run: echo ok
+   ```
+
+3. **Fork approval.** Repository Settings → Actions → General: require approval
+   for first-time contributors.
+4. **Test app.** GitHub Settings → Developer settings → GitHub Apps → New.
+   Any name and homepage URL. **Untick "Webhook → Active".** Install only on this
+   account. Repository permissions, and nothing else:
+
+   | Permission | Level |
+   | --- | --- |
+   | Metadata, Contents, Issues, Actions, Commit statuses | Read-only |
+   | Checks, Pull requests | Read and write |
+
+5. **Key.** Generate a private key. Keep the `.pem` outside the project folder
+   and run `chmod 600` on it.
+6. **Install** the app on the test repository only.
+7. **Second account.** An account with no merged work in the test repository,
+   to fork it and open pull requests.
+8. **Environment**, in the terminal that runs the scripts:
+
+   ```bash
+   export APP_ID=123456                              # on the app's settings page
+   export APP_KEY_PATH="$HOME/.keys/intake-gate.pem" # the path, never the key
+   export REPO=your-name/intake-gate-sandbox
+   node experiments/run.ts setup
+   ```
+
+   Expected: the repository name and exactly the permissions above.
+
+## The experiments
+
+`N` is the pull request number. Do 2 first: it needs a fork PR whose CI has not
+been approved yet.
+
+### 1. Pull requests write is enough for labels
+
+`node experiments/run.ts labels N`
+
+Pass: label created (201), applied (200) and comment posted (201), with Issues
+read-only.
+
+Result: _not run_
+
+### 2. The app can see CI waiting for approval
+
+Open a PR from the second account's fork. Before approving, run
+`node experiments/run.ts ci-waiting N`. Approve on the website, then run again.
+
+Pass: the first output marks the run `action_required` and the second does not.
+Record the exact fields.
+
+Result: _not run_
+
+### 3. CI results can be tied to GitHub Actions
+
+After CI has finished: `node experiments/run.ts ci-source N`. The script also
+posts its own passing check called `test`, as an impostor.
+
+Pass: the real `test` has app slug `github-actions` and the impostor has ours.
+Record the GitHub Actions app ID.
+
+Result: _not run_
+
+### 4. Linked-issue data is reliable for fork PRs
+
+Create two issues, one labelled `accepted`. Run
+`node experiments/run.ts linked-issue N` after each change:
+
+| Case | Expected | Got |
+| --- | --- | --- |
+| Fork PR body says `Closes #1` | Issue 1 with its labels | |
+| Body says `Closes #1, closes #2` | Both | |
+| Body mentions `#1` without a keyword | None | |
+| Keyword removed from the body | None | |
+| Issue linked from the PR sidebar by the maintainer | That issue | |
+| PR targets a non-default branch, with `Closes #1` | None (rule would hold it) | |
+| Linked issue is closed | Listed with state `CLOSED` | |
+
+Pass: every row matches, or the difference is one the rule can handle.
+
+Result: _not run_
+
+### 5. Statuses display clearly on fork PRs
+
+For each of `success`, `failure`, `neutral`, `action_required`, `in_progress`:
+`node experiments/run.ts status N success`. Look at the PR as the maintainer and
+as the contributor.
+
+Pass: both can tell the result apart and read the title and summary.
+
+Result: _not run_
+
+## Afterwards
+
+Update the checklist in `FOUNDATION.md`, change the design where an assumption
+failed, delete `experiments/` (and its entry in `tsconfig.json`), and delete the
+test app's key.

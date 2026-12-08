@@ -11,7 +11,8 @@ Read it before planning any work. It is the source of truth for scope.
 - Phase: 2 (Infrastructure). Local skeleton exists; no product logic yet.
 - Decided on 8 December 2026: no AI-written questions in the first release; limit
   PRs that are `ready` at once; 15 hours a week.
-- Next: CI, database, test GitHub App and the five GitHub assumptions.
+- Next: test GitHub App and the five GitHub assumptions
+  (`docs/EXPERIMENTS.md`), then CI. The database moved to the start of Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in
 `docs/FOUNDATION.md` too.
@@ -28,7 +29,9 @@ Update this section when a decision is made or a phase ends. Record decisions in
 - Challenge my ideas when you see a better option. Ask before major decisions.
 - Do not add features outside the first-release list without asking.
 - Update the docs in the same change as the behaviour.
-- Ask before committing, pushing, deploying or creating anything on GitHub.
+- The owner does all commits, pushes and GitHub website steps. Never do them;
+  give the exact steps, and a commit message after each stage.
+- Ask before deploying.
 
 ## Planned stack
 
