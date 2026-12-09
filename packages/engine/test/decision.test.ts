@@ -24,10 +24,10 @@ describe('1. closed, merged and draft pull requests are not evaluated', () => {
     });
   });
 
-  test('this comes before exemptions: a draft or closed PR from a collaborator is still not evaluated', () => {
-    const owner = { login: 'boss', isBot: false, association: 'OWNER' as const };
-    expect(fine({ draft: true, author: owner }).status).toBe('not-evaluated');
-    expect(fine({ state: 'closed', author: owner, labels: [OVERRIDE_LABEL] }).status).toBe('not-evaluated');
+  test('this comes before exemptions: a draft or closed PR from a maintainer is still not evaluated', () => {
+    const maintainer = { authorHasWriteAccess: known(true) };
+    expect(fine({ draft: true, ...maintainer }).status).toBe('not-evaluated');
+    expect(fine({ state: 'closed', ...maintainer, labels: [OVERRIDE_LABEL] }).status).toBe('not-evaluated');
   });
 
   test('closed wins over draft in what it says', () => {
@@ -38,25 +38,19 @@ describe('1. closed, merged and draft pull requests are not evaluated', () => {
 describe('2. exempt authors skip the rules and the queue', () => {
   const failing = { size: known({ files: 999, additions: 99999, deletions: 0 }), linkedIssues: known([]) };
 
-  test.each([
-    ['OWNER', 'the owner'],
-    ['MEMBER', 'a member'],
-    ['COLLABORATOR', 'a collaborator'],
-  ] as const)('%s is exempt', (association, who) => {
-    expect(fine({ ...failing, author: { login: 'x', isBot: false, association } })).toEqual({
+  test('write access exempts', () => {
+    expect(fine({ ...failing, authorHasWriteAccess: known(true) })).toEqual({
       status: 'exempt',
-      reasons: [`The author is ${who}, ${SKIPS}`],
+      reasons: [`The author has write access to this repository, ${SKIPS}`],
       warnings: [],
       results: [],
     });
   });
 
-  test.each(['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', 'NONE'] as const)(
-    '%s is not exempt',
-    (association) => {
-      expect(fine({ author: { login: 'x', isBot: false, association } }).status).toBe('eligible');
-    },
-  );
+  test('no write access does not exempt: a role such as MEMBER is not enough on its own', () => {
+    expect(fine({ authorHasWriteAccess: known(false) }).status).toBe('eligible');
+    expect(fine({ ...failing, authorHasWriteAccess: known(false) }).status).toBe('needs-work');
+  });
 
   test('the override label exempts, and its capitals do not matter', () => {
     expect(fine({ ...failing, labels: ['bug', OVERRIDE_LABEL] })).toEqual({
@@ -74,7 +68,7 @@ describe('2. exempt authors skip the rules and the queue', () => {
 
   describe('the exempt list', () => {
     const users = contractOf({ exempt: { users: ['Trusted-Dev', 'dependabot[bot]'] } });
-    const by = (login: string, isBot = false) => ({ login, isBot, association: 'NONE' as const });
+    const by = (login: string, isBot = false) => ({ login, isBot });
 
     test('matches a login, whatever its capitals', () => {
       expect(fine({ ...failing, author: by('trusted-DEV') }, users)).toEqual({
@@ -129,6 +123,9 @@ describe('2. exempt authors skip the rules and the queue', () => {
     test('does not list the author', () => {
       expect(fine({ vouchedLogins: known(['someone']) }, vouched).status).toBe('eligible');
     });
+    test('a missing file is a known empty list: nobody is vouched, and the PR is judged normally', () => {
+      expect(fine({ vouchedLogins: known([]) }, vouched).status).toBe('eligible');
+    });
     test('is ignored when the contract names no file', () => {
       expect(fine({ vouchedLogins: known(['newbie']) }).status).toBe('eligible');
     });
@@ -137,9 +134,9 @@ describe('2. exempt authors skip the rules and the queue', () => {
   test('when several apply, the most specific reason is given: override, collaborator, list, merged, vouched', () => {
     const all = contractOf({ exempt: { users: ['newbie'], merged_prs: 1, vouched_file: 'v' } });
     const everything = { labels: [OVERRIDE_LABEL], authorMergedPrs: known(5), vouchedLogins: known(['newbie']) };
-    const owner = { login: 'newbie', isBot: false, association: 'OWNER' as const };
-    expect(fine({ ...everything, author: owner }, all).reasons[0]).toContain('override');
-    expect(fine({ ...everything, labels: [], author: owner }, all).reasons[0]).toContain('the owner');
+    const writer = { authorHasWriteAccess: known(true) };
+    expect(fine({ ...everything, ...writer }, all).reasons[0]).toContain('override');
+    expect(fine({ ...everything, labels: [], ...writer }, all).reasons[0]).toContain('write access');
     expect(fine({ ...everything, labels: [] }, all).reasons[0]).toContain('exempt list');
     const noList = contractOf({ exempt: { merged_prs: 1, vouched_file: 'v' } });
     expect(fine({ ...everything, labels: [] }, noList).reasons[0]).toContain('merged pull requests');
@@ -159,11 +156,34 @@ describe('2. exempt authors skip the rules and the queue', () => {
       });
     });
     test('a known exemption still wins', () => {
-      const owner = { login: 'boss', isBot: false, association: 'OWNER' as const };
-      expect(fine({ authorMergedPrs: cannotCount, author: owner }, merged).status).toBe('exempt');
+      expect(fine({ authorMergedPrs: cannotCount, authorHasWriteAccess: known(true) }, merged).status).toBe('exempt');
     });
     test('an unknown that the contract does not use is ignored', () => {
       expect(fine({ authorMergedPrs: cannotCount, vouchedLogins: unknownFact('x') }).status).toBe('eligible');
+    });
+    test('unknown write access is "checking" too, with no contract setting needed', () => {
+      const unknownAccess = unknownFact('Could not check whether the author has write access.');
+      expect(fine({ ...failing, authorHasWriteAccess: unknownAccess })).toEqual({
+        status: 'checking',
+        reasons: ['Could not check whether the author has write access. This is not a problem with your pull request.'],
+        warnings: [],
+        results: [],
+      });
+    });
+    test('any known exemption wins over unknown write access', () => {
+      const unknownAccess = unknownFact('Could not check whether the author has write access.');
+      expect(fine({ authorHasWriteAccess: unknownAccess, labels: [OVERRIDE_LABEL] }).status).toBe('exempt');
+      expect(fine({ authorHasWriteAccess: unknownAccess }, contractOf({ exempt: { users: ['newbie'] } })).status).toBe('exempt');
+    });
+    test('both unknown: both are said', () => {
+      const decision = fine(
+        { authorHasWriteAccess: unknownFact('Access unknown.'), authorMergedPrs: unknownFact('Count unknown.') },
+        merged,
+      );
+      expect(decision.reasons).toEqual([
+        'Access unknown. This is not a problem with your pull request.',
+        'Count unknown. This is not a problem with your pull request.',
+      ]);
     });
     test('the vouched file can be the unknown one', () => {
       const vouched = contractOf({ exempt: { vouched_file: 'v' } });

@@ -82,7 +82,7 @@ Draft PRs are ignored until the author marks them ready.
 
 **How the status is chosen.** The first line that applies wins:
 1. Closed, merged or draft: `not-evaluated`.
-2. Owner, member, collaborator, listed or vouched author, or the `intake/override` label: `exempt`. It skips the rules and the queue and uses no slot.
+2. An author with write access, a listed or vouched author, an author with enough merged PRs, or the `intake/override` label: `exempt`. It skips the rules and the queue and uses no slot.
 3. Any rule failed: `needs-work`, listing every failing reason.
 4. Any rule is `approve-ci`: `approve-ci`.
 5. Any rule is pending or unknown: `checking`, with reasons. An unknown never blames the contributor.
@@ -110,12 +110,14 @@ Competing PRs only trigger a warning, because a hard block would let a careless 
 
 ### Queue rules
 
-- The project sets a number of `ready` slots, for example 5.
-- Order follows the time a PR first passed. Later pushes keep that place.
-- A slot frees up when a PR is merged, closed, fails a rule or has changes requested.
-- After requested changes, a PR is eligible again after a new push or a re-requested review. Once it passes, it returns to its old place.
-- If all slots are full when it returns, it goes to the front of `waiting`. The limit is never exceeded.
-- Exempt PRs use no slot.
+- The project sets a number of `ready` slots, for example 5. At most that many PRs are `ready`.
+- Order follows the time a PR first became eligible, then the PR number. Later pushes keep that place.
+- A PR frees its slot when it is merged, closed or a draft, fails a rule, has changes requested on its current commit, or becomes exempt. A `ready` PR whose checks are running again, or whose review state cannot be read, keeps its slot until that is known.
+- Changes requested stop counting after a new commit or a re-requested review. The PR then returns to its old place.
+- A returning PR never pushes out a `ready` PR. If all slots are full it goes to the front of `waiting`.
+- If a project lowers `review_slots`, the latest `ready` PRs go back to `waiting`.
+- Exempt PRs use no slot and never appear in the queue.
+- The queue is a pure function: the current time is passed in, and the same input always gives the same output.
 
 ### The contract file
 
@@ -143,7 +145,7 @@ rules:
 
 Status labels are `intake/ready`, `intake/needs-work` and so on, so contributors can tell what a label is about.
 
-Collaborators are always exempt. Anyone GitHub allows to apply labels can add `intake/override`, so the app needs no login system of its own. An overridden PR is treated like an exempt one: it skips both the rules and the queue and uses no slot, because a maintainer chose to look at it now.
+Authors with write access to the repository are always exempt. Anyone GitHub allows to apply labels can add `intake/override`, so the app needs no login system of its own. An overridden PR is treated like an exempt one: it skips both the rules and the queue and uses no slot, because a maintainer chose to look at it now.
 
 ## Architecture
 
@@ -280,7 +282,9 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 
 **Engine stages (Phase 3a).** 1 contract schema, 2 facts and results, 3 the seven rules, 4 combining rules into one decision, then queue logic and the CLI. Stage 4 handles bots through the one `exempt.users` list: dependency updates change lockfiles by thousands of lines and would always fail the size rule, so a project lists `dependabot[bot]` or `renovate[bot]` there. A name ending in `[bot]` matches only when the author's GitHub account type is Bot, so a person cannot take a bot's name. There is no separate `exempt.bots` list.
 
-**Also for Phase 3b.** The format of the vouched file (`.github/VOUCHED.td`) is not defined yet. The engine receives a plain list of user names, so the reader must define and parse the format.
+**Phase 3b task: the write-access fact.** `authorHasWriteAccess` must be verified against GitHub before it is trusted: which endpoint gives it (a candidate is `GET /repos/{owner}/{repo}/collaborators/{username}/permission`), which app permission it needs, and how it treats organisation members, team-granted access and outside collaborators. Also decide the threshold (write, maintain and admin; and whether triage counts) and what happens when the app lacks the permission (unknown, never exempt).
+
+**Also for Phase 3b.** A vouched file that does not exist is a known empty list, not unknown; only a file that exists but cannot be read is unknown. The format of the vouched file (`.github/VOUCHED.td`) is not defined yet. The engine receives a plain list of user names, so the reader must define and parse the format.
 
 **Carried to Phase 3b.** Experiment 5 left a gap: read each check's title and summary text as a maintainer and as an outsider, and confirm they are readable. The status check does not block merging unless a project makes it required.
 
@@ -302,7 +306,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 10 | Every linked issue must be open and accepted | Otherwise `Closes #1, closes #2` would close an unapproved issue on merge | Stricter than "at least one" | Accepted |
 | 11 | One exempt list; a `[bot]` name matches only a Bot account | Bots need an exemption from the size rule, and one list is simpler | A person cannot be named like a bot to get in | Accepted |
 | 12 | A skipped required check is pending; `rules.required_checks.allow_skipped` allows it | A skipped check did not run, so it proves nothing | Projects that skip tests on docs-only PRs must opt in | Accepted |
-| 13 | Owners, members and collaborators are exempt; an exemption that cannot be read gives `checking` | Never blame a possibly trusted author for an unreadable fact | A member who is not a repository collaborator is also exempt | Accepted |
+| 13 | Write access exempts, not the GitHub role: MEMBER and COLLABORATOR alone do not; an exemption that cannot be read gives `checking` | In an organisation real maintainers show as MEMBER, but MEMBER also covers people with no repository access. Never blame a possibly trusted author for an unreadable fact | Needs a fact that may cost an extra GitHub request per author | Accepted |
 
 ## GitHub assumptions to test
 

@@ -7,7 +7,8 @@ export function makeFacts(overrides: Partial<PullRequestFacts> = {}): PullReques
     number: 7,
     state: 'open',
     draft: false,
-    author: { login: 'newbie', isBot: false, association: 'NONE' },
+    author: { login: 'newbie', isBot: false },
+    authorHasWriteAccess: known(false),
     labels: [],
     authorMergedPrs: known(0),
     vouchedLogins: known([]),
@@ -36,4 +37,19 @@ export function contractOf(overrides: Record<string, unknown> = {}): Contract {
   const parsed = parseContract({ version: 1, ...overrides });
   if (!parsed.ok) throw new Error(`Bad test contract: ${parsed.errors.join('; ')}`);
   return parsed.contract;
+}
+
+import type { QueueEntry } from '../src/queue.ts';
+
+/** A queue entry for an eligible PR that has never been in the queue. Tests override only what they are about. */
+export function entry(number: number, overrides: Partial<QueueEntry> = {}): QueueEntry {
+  return {
+    number,
+    status: 'eligible',
+    headSha: 'sha-1',
+    firstEligibleAt: null,
+    wasReady: false,
+    review: known({ changesRequestedOnSha: null, reReviewRequested: false }),
+    ...overrides,
+  };
 }

@@ -20,7 +20,7 @@ newcomers get silence or a rejection without a reason.
    comment, one check result and one label such as `intake/ready`.
 4. Maintainers review the `ready` list, which has a limited number of slots.
 
-Collaborators and other exempt contributors skip the rules and the queue. A
+Authors with write access and other exempt contributors skip the rules and the queue. A
 maintainer can add `intake/override` to do the same for any pull request.
 
 Two commands are planned: `stackkora validate` checks a rules file, and

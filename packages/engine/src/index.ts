@@ -3,7 +3,6 @@ export { parseContract, type Contract, type ContractResult } from './contract.ts
 export {
   known,
   unknownFact,
-  type Association,
   type CheckRun,
   type Fact,
   type LinkedIssue,
@@ -12,6 +11,7 @@ export {
   type WorkflowRun,
 } from './facts.ts';
 export { matchesAny, matchesPath } from './paths.ts';
+export { queue, type QueueEntry, type QueuePlace, type QueueResult, type QueueState } from './queue.ts';
 export { count, listSome, quote, quoteSome } from './quote.ts';
 export {
   RULE_NAMES,

@@ -15,7 +15,8 @@ export const OVERRIDE_LABEL = 'intake/override';
 
 /**
  * - not-evaluated: closed, merged or draft.
- * - exempt: skips the rules and the queue, and uses no slot.
+ * - exempt: skips the rules and the queue, and uses no slot (write access, the exempt
+ *   list, merged PRs, the vouched file, or the override label).
  * - needs-work: at least one rule failed; the author has something to fix.
  * - approve-ci: GitHub is holding CI until a maintainer approves it.
  * - checking: something is unfinished or unknown. Not the contributor's fault.
@@ -40,7 +41,10 @@ const decided = (status: Status, reason: string): Decision => ({ status, reasons
 
 type Exemption = { exempt: string } | { unknown: string[] } | null;
 
-/** Finds the reason an author skips the rules. Only a known fact can grant it. */
+/**
+ * Finds the reason an author skips the rules. Only a known fact can grant it, and a
+ * known exemption wins over an unknown one.
+ */
 function exemption(contract: Contract, facts: PullRequestFacts): Exemption {
   const { author } = facts;
   const login = author.login.toLowerCase();
@@ -49,8 +53,13 @@ function exemption(contract: Contract, facts: PullRequestFacts): Exemption {
     return { exempt: `A maintainer added the "${OVERRIDE_LABEL}" label, ${SKIPS}` };
   }
 
-  const who = { OWNER: 'the owner', MEMBER: 'a member', COLLABORATOR: 'a collaborator' }[author.association as string];
-  if (who) return { exempt: `The author is ${who}, ${SKIPS}` };
+  const unknown: string[] = [];
+
+  if (facts.authorHasWriteAccess.known) {
+    if (facts.authorHasWriteAccess.value) return { exempt: `The author has write access to this repository, ${SKIPS}` };
+  } else {
+    unknown.push(facts.authorHasWriteAccess.why);
+  }
 
   const listed = contract.exempt.users.some((name) => {
     const lower = name.toLowerCase();
@@ -58,8 +67,6 @@ function exemption(contract: Contract, facts: PullRequestFacts): Exemption {
     return lower === login && (!lower.endsWith('[bot]') || author.isBot);
   });
   if (listed) return { exempt: `The author is on the exempt list, ${SKIPS}` };
-
-  const unknown: string[] = [];
 
   const needed = contract.exempt.merged_prs;
   if (needed !== null) {

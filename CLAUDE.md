@@ -13,7 +13,7 @@ Read it before planning any work. It is the source of truth for scope.
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
   rules (done), 4 combining rules into a decision
-  (done), then queue logic (waiting/ready, slots) and CLI. The database
+  (done), 5 the queue (done), then the CLI (`validate`, `backtest`). The database
   starts Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in

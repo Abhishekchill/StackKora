@@ -26,17 +26,30 @@ limiting its size come with the reader, in a later stage.
 An exempt author skips the rules and the queue and uses no slot. The reason given
 is the first that applies, in this order:
 1. The `intake/override` label is on the PR (capitals do not matter).
-2. GitHub says the author is the repository's **owner**, a **member**, or a
-   **collaborator**.
+2. The author has **write access** to the repository. GitHub's own labels are
+   not used: in an organisation a real maintainer can show as MEMBER, but so can a
+   person with no access to the repository.
 3. The author's login is in `exempt.users` (capitals do not matter). A name
    ending in `[bot]`, such as `dependabot[bot]`, matches only an account whose
    type is Bot.
 4. The author has at least `exempt.merged_prs` merged PRs in the repository.
 5. The author is listed in `exempt.vouched_file`.
 
-If none applies and a fact needed for 4 or 5 could not be read, the PR is
+If none applies and a fact needed for 2, 4 or 5 could not be read, the PR is
 "checking" and the rules are not run: it cannot be known whether the author is
-exempt, and an unreadable fact never blames the contributor.
+exempt, and an unreadable fact never blames the contributor. A known exemption
+always wins over an unknown one.
+
+A `vouched_file` that does not exist is an empty list: nobody is vouched. Only a
+file that exists but cannot be read counts as unknown.
+
+### The review queue
+
+Only `eligible` PRs enter it. See "Queue rules" in `FOUNDATION.md`. In short: at
+most `review_slots` PRs are `ready`; order is by the time a PR first became
+eligible, then PR number; a PR that leaves frees its slot and keeps its original
+time if it returns, but never pushes out a `ready` PR; changes requested stop
+counting after a new commit or a re-requested review.
 
 ### Rules
 
