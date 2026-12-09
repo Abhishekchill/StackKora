@@ -1,0 +1,41 @@
+# Held-out test 2. Written ONLY from vitejs/vite's CONTRIBUTING.md, its label list and its branch
+# ruleset (required checks), read on 9 December 2026, before any vite result was seen. Not an
+# official Vite file. The contract is not to be changed after the run.
+version: 1
+mode: observe
+rules:
+  # CONTRIBUTING.md, Pull Request Guidelines: "If adding a new feature: ... Provide a convincing reason
+  #   to add this feature. Ideally, you should open a suggestion issue first, and have it approved before
+  #   working on it." and "You do not need to ask for permission to work on an open issue."
+  # The advice is "ideally", so this is the strictest reading of it. Only features (title `feat`) need
+  # an issue; the label `contribution welcome` is the only label that looks like an approval, but the
+  # docs do not say that it is one.
+  accepted_issue:
+    label: contribution welcome
+    required_when:
+      title_prefixes: ["feat"]
+
+  # No size limit is stated.
+  size: off
+
+  # No protected path is named.
+  protected_paths: off
+
+  # The branch ruleset for `main` (GET /repos/vitejs/vite/rules/branches/main, rule
+  # `required_status_checks`): three contexts, all GitHub Actions (integration 15368). Configuration,
+  # not a result of any PR.
+  required_checks:
+    checks:
+      - { name: "Semantic Pull Request", app_id: 15368 }
+      - { name: "Build & Test Passed or Skipped", app_id: 15368 }
+      - { name: "Lint: node-26, ubuntu-latest", app_id: 15368 }
+
+  # CONTRIBUTING.md: "If adding a new feature: Add accompanying test case." and "If fixing a bug: ...
+  #   Add appropriate test coverage. If not applicable, explain in the PR description why tests are not
+  #   included." (The explanation cannot be checked, so a bug fix without tests counts as a hold.)
+  tests_changed: on
+
+  # CONTRIBUTING.md asks for two principles about AI but gives no marker line to look for.
+  ai_disclosure: off
+
+  competing_pr: off
