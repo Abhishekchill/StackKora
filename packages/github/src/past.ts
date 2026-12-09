@@ -86,6 +86,7 @@ const NO_CI = 'GitHub returned no CI results for the final commit. Either no CI 
 const needsFiles = (c: Contract) =>
   c.rules.protected_paths !== null ||
   c.rules.tests_changed !== null ||
+  (c.rules.accepted_issue !== null && c.rules.accepted_issue.required_when?.paths != null) ||
   (c.rules.size !== null && c.rules.size.ignore.length > 0) ||
   (c.rules.required_checks !== null && usesWhenPaths(c.rules.required_checks));
 

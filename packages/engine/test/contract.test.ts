@@ -23,7 +23,7 @@ describe('defaults', () => {
       review_slots: 5,
       exempt: { merged_prs: null, users: [], vouched_file: null },
       rules: {
-        accepted_issue: { label: 'accepted' },
+        accepted_issue: { label: 'accepted', required_when: null },
         size: { max_files: 20, max_lines: 600, ignore: SIZE_IGNORE },
         protected_paths: ['.github/workflows/**'],
         required_checks: { checks: [], allow_skipped: false, when_paths: null },
@@ -41,7 +41,7 @@ describe('defaults', () => {
       review_slots: 5,
       exempt: { merged_prs: 2, users: ['trusted-dev'], vouched_file: '.github/VOUCHED.td' },
       rules: {
-        accepted_issue: { label: 'accepted' },
+        accepted_issue: { label: 'accepted', required_when: null },
         size: { max_files: 20, max_lines: 600, ignore: SIZE_IGNORE },
         protected_paths: ['.github/workflows/**'],
         required_checks: ['test', 'lint'],
@@ -145,7 +145,7 @@ describe('rule switches', () => {
     const { rules } = ok({ version: 1, rules: { tests_changed: value, ai_disclosure: value, size: value, accepted_issue: value } });
     expect(rules.ai_disclosure).toEqual({ marker: 'AI use:' });
     expect(rules.size).toEqual({ max_files: 20, max_lines: 600, ignore: SIZE_IGNORE });
-    expect(rules.accepted_issue).toEqual({ label: 'accepted' });
+    expect(rules.accepted_issue).toEqual({ label: 'accepted', required_when: null });
     expect(rules.tests_changed?.test_paths).toContain('**/*.test.*');
   });
 
@@ -166,7 +166,7 @@ describe('rule switches', () => {
 
 describe('accepted_issue', () => {
   test('label can be changed', () => {
-    expect(ok({ version: 1, rules: { accepted_issue: { label: 'approved' } } }).rules.accepted_issue).toEqual({ label: 'approved' });
+    expect(ok({ version: 1, rules: { accepted_issue: { label: 'approved' } } }).rules.accepted_issue).toEqual({ label: 'approved', required_when: null });
   });
   test.each(['', 'x'.repeat(51), 5, 'a\nb'])('label %j is rejected', (label) => {
     expect(errors({ version: 1, rules: { accepted_issue: { label } } })).toEqual([

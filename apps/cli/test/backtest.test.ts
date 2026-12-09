@@ -5,7 +5,7 @@ import type { Client, RawPr } from '@stackkora/github';
 import { GitHubError } from '@stackkora/github';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { main } from '../src/index.ts';
-import { sixMonthsAgo, type Deps } from '../src/backtest.ts';
+import { BACKTEST_USAGE, sixMonthsAgo, type Deps } from '../src/backtest.ts';
 
 const TOKEN = 'ghp_CANARYCANARYCANARYCANARYCANARY123456';
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -225,6 +225,17 @@ describe('a real run (with a fake GitHub)', () => {
     const s = setup({ merged: [withIssue(1)] });
     await bt(['o/r', '--contract', file('comp.yml', 'version: 1\nrules:\n  competing_pr: warn\n  required_checks: off\n  protected_paths: off\n')], s);
     expect(s.written.get('stackkora-backtest-o-r.md')).toMatch(/`competing_pr`: off/);
+  });
+
+  it('--seen marks the report as a seen project; without it nothing is said', async () => {
+    const c = file('seen.yml', 'version: 1\nrules:\n  required_checks: off\n  protected_paths: off\n  accepted_issue: off\n');
+    const a = setup({ merged: [raw(1)] });
+    await bt(['o/r', '--contract', c, '--seen'], a);
+    expect(a.written.get('stackkora-backtest-o-r.md')).toContain('**Seen project.**');
+    const b = setup({ merged: [raw(1)] });
+    await bt(['o/r', '--contract', c], b);
+    expect(b.written.get('stackkora-backtest-o-r.md')).not.toContain('Seen project');
+    expect(BACKTEST_USAGE.join('\n')).toContain('--seen');
   });
 
   it('judges exempt PRs by their reason, and --no-exemptions judges them by the rules alone', async () => {

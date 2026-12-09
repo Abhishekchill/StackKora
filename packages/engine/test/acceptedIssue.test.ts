@@ -3,7 +3,7 @@ import { known, unknownFact, type LinkedIssue } from '../src/facts.ts';
 import { checkAcceptedIssue } from '../src/rules/acceptedIssue.ts';
 import { makeFacts } from './helpers.ts';
 
-const settings = { label: 'accepted' };
+const settings = { label: 'accepted', required_when: null };
 const issue = (number: number, extra: Partial<LinkedIssue> = {}): LinkedIssue => ({
   number,
   state: 'open',
@@ -77,7 +77,7 @@ describe('every linked issue must be open and accepted', () => {
     expect(run(many).reason).toBe(`${headline} Problems: #1 is closed; #2 is closed; #3 is closed and 2 more. ${advice}`);
   });
   test('uses the label from the contract', () => {
-    const outcome = checkAcceptedIssue({ label: 'approved' }, makeFacts({ linkedIssues: known([issue(1)]) }));
+    const outcome = checkAcceptedIssue({ label: 'approved', required_when: null }, makeFacts({ linkedIssues: known([issue(1)]) }));
     expect(outcome.reason).toContain('labelled "approved"');
   });
 });

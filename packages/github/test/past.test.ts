@@ -240,6 +240,12 @@ describe('per-file sizes, and which paths need reading', () => {
     expect(buildFacts(pr(), ctx(contractOf(allOff))).facts.changedFiles.known).toBe(false);
   });
 
+  it('reads the file list when only accepted_issue.required_when.paths needs it', () => {
+    const ai = (rw: unknown) => contractOf({ ...allOff, accepted_issue: { required_when: rw } });
+    expect(buildFacts(pr(), ctx(ai({ paths: ['lib/**'] }))).facts.changedFiles.known).toBe(true);
+    expect(buildFacts(pr(), ctx(ai({ min_changed_lines: 30 }))).facts.changedFiles.known).toBe(false);
+  });
+
   it('reads the file list when only required_checks.when_paths needs it', () => {
     const rc = (when: unknown) => contractOf({ ...allOff, required_checks: [{ name: 't', app_id: 15368, ...(when ? { when_paths: when } : {}) }] });
     expect(buildFacts(pr(), ctx(rc(['lib/**']))).facts.changedFiles.known).toBe(true);

@@ -15,6 +15,7 @@ const base = (items: Judged[], extra: Partial<ReportInput> = {}): ReportInput =>
   contractText: 'version: 1\n',
   contract: contractOf({ competing_pr: 'off', accepted_issue: { label: 'bug' } }),
   noExemptions: false,
+  seen: false,
   sampled: { merged: { total: 239, read: 100 }, closed: { total: 119, read: 100 } },
   items,
   usage: { requests: 40, notModified: 3, cacheHits: 2, waitedMs: 0 },
@@ -180,6 +181,14 @@ describe('the report', () => {
     expect(report).toContain('Competing PR check is switched off');
   });
 
+  it('marks a project as seen when its earlier results were looked at, and says nothing otherwise', () => {
+    const seen = renderReport(base([], { seen: true }));
+    expect(seen).toContain('**Seen project.**');
+    expect(seen).toContain('not a held-out test');
+    expect(seen.indexOf('**Seen project.**')).toBeLessThan(seen.indexOf('## Contract used'));
+    expect(renderReport(base([]))).not.toContain('Seen project');
+  });
+
   it('says when exemptions were switched off', () => {
     expect(renderReport(base([], { noExemptions: true }))).toContain('--no-exemptions');
     expect(renderReport(base([]))).not.toContain('--no-exemptions');
@@ -256,6 +265,14 @@ describe('describeRules', () => {
     expect(text).toContain('run (app 15368, only when the PR changes own/**)');
     expect(text).toContain('only files matching lib/** need tests');
     expect(text).toContain('wait for a maintainer');
+  });
+
+  it('says when an accepted issue is needed only for big or path-matching PRs', () => {
+    const both = describeRules(contractOf({ accepted_issue: { label: 'ok', required_when: { min_changed_lines: 40, paths: ['lib/**'] } } }), (t) => t).join('\n');
+    expect(both).toContain('labelled "ok" (needed only when the PR changes at least 40 lines or one of lib/**)');
+    const lines = describeRules(contractOf({ accepted_issue: { required_when: { min_changed_lines: 40 } } }), (t) => t).join('\n');
+    expect(lines).toContain('(needed only when the PR changes at least 40 lines)');
+    expect(describeRules(contractOf({ accepted_issue: 'on' }), (t) => t).join('\n')).not.toContain('needed only');
   });
 
   it('says plainly when size ignores nothing', () => {

@@ -1,0 +1,35 @@
+# Held-out test. Written ONLY from mui/material-ui's CONTRIBUTING.md and its label list, read on
+# 9 December 2026, before any mui result was seen. Not an official MUI file.
+# The contract is not to be changed after the run.
+version: 1
+mode: observe
+rules:
+  # CONTRIBUTING.md: "before working on a large change, it's best to open an issue first to
+  #   discuss it with the maintainers." and "If your pull request addresses an open issue, make
+  #   sure to link the PR to that issue." Both are advice, and no label marks an issue as
+  #   approved (the closest, `ready to take`, means "Help wanted. Guidance available."),
+  #   so an accepted-issue rule would invent a rule the project does not have.
+  accepted_issue: off
+
+  # CONTRIBUTING.md: "When in doubt, keep your pull requests small. For the best chances of being
+  #   accepted, don't bundle more than one feature or bug fix per PR." No number is given.
+  size: off
+
+  # Nothing in CONTRIBUTING.md names a protected path.
+  protected_paths: off
+
+  # CONTRIBUTING.md: "We will only merge a PR when all tests pass", with checks named
+  #   `ci/circleci: test_static`, `test_unit-1`, `test_browser`, ... These are CircleCI commit
+  #   statuses, not GitHub check runs, and StackKora reads check runs and workflow runs only.
+  #   Listing them would make every PR "pending" for ever, so the rule stays off.
+  required_checks: off
+
+  # CONTRIBUTING.md: "If adding new features or modifying existing ones, you've included tests to
+  #   confirm the new behavior." (The label `PR: needs test` exists for the same reason.)
+  #   Docs, config and dotfiles are not tested by default.
+  tests_changed: on
+
+  # CONTRIBUTING.md has no AI policy.
+  ai_disclosure: off
+
+  competing_pr: off

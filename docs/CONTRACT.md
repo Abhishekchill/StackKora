@@ -74,7 +74,7 @@ of settings. An empty value such as `size:` is an error, not "off".
 
 | Rule | Default | Settings |
 | --- | --- | --- |
-| `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters) |
+| `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters). `required_when`: an issue is needed only when the PR changes at least `min_changed_lines` lines (additions plus deletions, 1 to 100000) and/or touches one of `paths`; either one is enough. Default: always needed |
 | `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000. `ignore`: paths not counted (default below) |
 | `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off`. A match does not fail the PR: it gives `maintainer-review` (see below) |
 | `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app). `allow_skipped` (`false`). `when_paths`: the checks are required only if the PR changes at least one of these paths (default: always). A check can have its own `when_paths`, which wins. A plain list is shorthand for `{ checks: [...] }` |
@@ -90,6 +90,17 @@ of settings. An empty value such as `size:` is an error, not "off".
 `size.ignore` defaults: `docs/**`, `**/*.md`, `**/*.lock`, `**/package-lock.json`,
 `**/npm-shrinkwrap.json`, `**/pnpm-lock.yaml`, `**/go.sum`. Set `ignore: []` to
 count everything.
+
+### When an issue is needed (`accepted_issue.required_when`)
+
+Many projects say that small changes (typo fixes, docs, package upgrades) need no
+issue. With `required_when`, a PR that is under `min_changed_lines` **and** touches
+none of `paths` needs no issue, and the rule passes with a reason saying why. It is
+not checked further then: a small PR that links an unlabelled issue passes, so merging
+it can close that issue. A PR over the threshold or touching a listed path is checked
+as always (every linked issue open and labelled). If a fact needed to decide cannot be
+read, the result is "unknown", unless the other condition already makes an issue
+necessary. Lines count every file, including `size.ignore` paths.
 
 ### Required checks that depend on paths (`when_paths`)
 

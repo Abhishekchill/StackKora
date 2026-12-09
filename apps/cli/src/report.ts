@@ -19,7 +19,11 @@ export function describeRules(contract: Contract, escape: (text: string, max?: n
   const { rules, exempt } = contract;
   const lines: string[] = [];
   const line = (name: string, text: string | null) => lines.push(`- \`${name}\`: ${text === null ? 'off' : escape(text, 400)}`);
-  line('accepted_issue', rules.accepted_issue && `every linked issue must be open and labelled "${rules.accepted_issue.label}"`);
+  const needed = rules.accepted_issue?.required_when;
+  const only = needed
+    ? ` (needed only when the PR changes ${[needed.min_changed_lines !== null && `at least ${needed.min_changed_lines} lines`, needed.paths !== null && `one of ${needed.paths.join(', ')}`].filter(Boolean).join(' or ')})`
+    : '';
+  line('accepted_issue', rules.accepted_issue && `every linked issue must be open and labelled "${rules.accepted_issue.label}"${only}`);
   line(
     'size',
     rules.size &&
@@ -127,6 +131,8 @@ export type ReportInput = {
   contractText: string;
   contract: Contract;
   noExemptions: boolean;
+  /** Its earlier results were looked at before this contract was written. */
+  seen: boolean;
   sampled: Record<Kind, { total: number; read: number }>;
   items: Judged[];
   usage: { requests: number; notModified: number; cacheHits: number; waitedMs: number };
@@ -161,6 +167,9 @@ export function renderReport(input: ReportInput): string {
       `(\`--limit ${input.limitPerKind}\` means up to ${input.limitPerKind} merged plus up to ${input.limitPerKind} closed PRs, most recently updated first).`,
     '',
   );
+  if (input.seen) {
+    add("> **Seen project.** This project's earlier results were looked at before this contract was written, so these numbers are not a held-out test.", '');
+  }
   if (input.oldWindow) {
     add('> **Warning:** this window reaches back further than six months. GitHub keeps CI results for a limited time, so CI facts will mostly be unknown for the older PRs.', '');
   }

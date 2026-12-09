@@ -51,14 +51,15 @@ export const BACKTEST_USAGE = [
   '  --out <file>        report file (default stackkora-backtest-<owner>-<repo>.md)',
   '  --force             overwrite the report file if it exists',
   '  --dry-run           list the rules that would apply and the cost, without contacting GitHub',
+  '  --seen              mark the report: this project\'s earlier results were looked at, so it is not a held-out test',
   '  --no-exemptions     ignore exemptions: judge every PR that is not excluded by the rules alone',
   'Exit codes: 0 done, 1 the contract is not valid, 2 could not run.',
 ];
 
-type Options = { owner: string; repo: string; contractPath: string; limit: number; since: string | null; out: string | null; force: boolean; dryRun: boolean; noExemptions: boolean };
+type Options = { owner: string; repo: string; contractPath: string; limit: number; since: string | null; out: string | null; force: boolean; dryRun: boolean; noExemptions: boolean; seen: boolean };
 
 const WITH_VALUE = ['--contract', '--limit', '--since', '--out'];
-const FLAGS = ['--force', '--dry-run', '--no-exemptions'];
+const FLAGS = ['--force', '--dry-run', '--no-exemptions', '--seen'];
 const NAME = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
@@ -112,7 +113,7 @@ function parseArgs(args: readonly string[], today: string): Options | string {
     if (!real) return '--since must be a real date written YYYY-MM-DD.';
     if (since > today) return '--since is in the future.';
   }
-  return { owner, repo, contractPath, limit, since, out: values.get('--out') ?? null, force: flags.has('--force'), dryRun: flags.has('--dry-run'), noExemptions: flags.has('--no-exemptions') };
+  return { owner, repo, contractPath, limit, since, out: values.get('--out') ?? null, force: flags.has('--force'), dryRun: flags.has('--dry-run'), noExemptions: flags.has('--no-exemptions'), seen: flags.has('--seen') };
 }
 
 /** Backtests judge PRs one at a time, so the competing-PR check (it needs every PR open at the time) is always off. */
@@ -223,6 +224,7 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
       contractText: new TextDecoder().decode(bytes),
       contract,
       noExemptions: opts.noExemptions,
+      seen: opts.seen,
       sampled: { merged: { total: merged.total, read: merged.read }, closed: { total: closed.total, read: closed.read } },
       items,
       usage: client.usage(),

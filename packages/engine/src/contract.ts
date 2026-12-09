@@ -129,7 +129,21 @@ const contractSchema = z.strictObject({
     .prefault({}),
   rules: z
     .strictObject({
-      accepted_issue: rule(settings({ label: text(50, 'must be a label name of 1 to 50 characters.').default('accepted') }), {}),
+      accepted_issue: rule(
+        settings({
+          label: text(50, 'must be a label name of 1 to 50 characters.').default('accepted'),
+          // An issue is needed only for a big PR (min_changed_lines) or one touching these paths; null means always.
+          required_when: z
+            .strictObject(
+              { min_changed_lines: whole(1, 100_000).nullable().default(null), paths: whenPaths() },
+              { error: 'must have "min_changed_lines" and/or "paths".' },
+            )
+            .refine((v) => v.min_changed_lines !== null || v.paths !== null, { error: 'needs "min_changed_lines" or "paths".' })
+            .nullable()
+            .default(null),
+        }),
+        {},
+      ),
       size: rule(
         settings({
           max_files: whole(1, 100_000).default(20),
