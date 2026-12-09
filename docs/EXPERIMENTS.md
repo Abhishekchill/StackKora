@@ -60,7 +60,8 @@ been approved yet.
 Pass: label created (201), applied (200) and comment posted (201), with Issues
 read-only.
 
-Result: _not run_
+Result: **passed** (9 December 2026, PR #3). With Issues read-only and Pull
+requests write: create label 201, apply label 200, post comment 201.
 
 ### 2. The app can see CI waiting for approval
 
@@ -97,11 +98,11 @@ Create two issues, one labelled `accepted`. Run
 
 | Case | Expected | Got |
 | --- | --- | --- |
-| Fork PR body says `Closes #1` | Issue 1 with its labels | |
-| Body says `Closes #1, closes #2` | Both | |
-| Body mentions `#1` without a keyword | None | |
-| Keyword removed from the body | None | |
-| Issue linked from the PR sidebar by the maintainer | That issue | |
+| Fork PR body says `Closes #1` | Issue 1 with its labels | Pass: issue 1, state `OPEN`, label `accepted` |
+| Body says `Closes #1, closes #2` | Both | Pass: issue 1 (`accepted`) and issue 2 (no labels) |
+| Body mentions `#1` without a keyword | None | Pass: empty list (body `Related to #1`) |
+| Keyword removed from the body | None | Pass: going from `Closes #1, closes #2` to `Related to #1` emptied the list within a minute |
+| Issue linked from the PR sidebar by the maintainer | That issue | Pass: issue 1 with `accepted`, body only said `Related to #1` |
 | PR targets a non-default branch, with `Closes #1` | None (rule would hold it) | |
 | Linked issue is closed | Listed with state `CLOSED` | |
 

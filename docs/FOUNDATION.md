@@ -82,6 +82,8 @@ Draft PRs are ignored until the author marks them ready.
 
 **The CI step matters most for newcomers.** GitHub holds a first-time contributor's CI until a maintainer approves it. The gate runs its other rules first, so maintainers only click approve for PRs that already meet them.
 
+**How held PRs are detected.** A held fork PR has no check runs at all, so the required-checks rule reads the commit's workflow runs. A run that ends `action_required` gives `approve-ci`, never a failure. Required checks are matched by the CI app's ID (GitHub Actions is `15368`), never by name alone, because any app with checks access can post a check with the same name. (Tested on 9 December 2026; see `EXPERIMENTS.md`.)
+
 ### The seven rules
 
 | Rule | Passes when | Default |
@@ -89,7 +91,7 @@ Draft PRs are ignored until the author marks them ready.
 | Accepted issue | The PR closes an open issue that carries the `accepted` label | On |
 | Size | Changed files and lines are within limits | On |
 | Protected paths | No CI or other protected files are touched | On |
-| Required checks | The named CI checks pass on the latest commit | On |
+| Required checks | The named CI checks, from the expected CI app, pass on the latest commit | On |
 | Tests changed | Source changes come with test changes | Off |
 | AI disclosure | The PR description answers the project's AI-use question | Off |
 | Competing PR | No other open PR closes the same issue | Warn only |
@@ -284,7 +286,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 
 ## GitHub assumptions to test
 
-- [ ] Pull requests write is enough to create and apply labels
+- [x] Pull requests write is enough to create and apply labels (also comments; Issues stays read-only)
 - [x] The app can see when a fork's CI is waiting for approval (workflow run, `action_required`)
 - [x] CI results can be tied to GitHub Actions, not just to a check name (app ID 15368)
 - [ ] The linked-issue data is reliable for fork PRs
