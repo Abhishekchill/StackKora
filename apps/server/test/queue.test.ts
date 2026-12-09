@@ -1,12 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPool, migrate } from '../src/db.ts';
-import { EVALUATE_QUEUE, enqueueEvaluation, startQueue, workEvaluations, type EvaluationJob } from '../src/queue.ts';
+import { EVALUATE_QUEUE, FAILED_QUEUE, enqueueEvaluation, listFailedEvaluations, requeueFailedEvaluations, setAsideStuckEvaluations, startQueue, workEvaluations, type EvaluationJob } from '../src/queue.ts';
 import { createTestDatabase, dbDescribe, type TestDatabase } from './testdb.ts';
 
 /** Waits until a condition holds. A hang fails the test after `ms` instead of waiting for ever. */
-async function until(what: string, check: () => boolean, ms = 8000) {
+async function until(what: string, check: () => boolean | Promise<boolean>, ms = 8000) {
   const end = Date.now() + ms;
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() > end) throw new Error(`timed out waiting for: ${what}`);
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -89,8 +89,120 @@ dbDescribe('the job queue', () => {
     finish.forEach((f) => f());
   });
 
+  it('uses the real retry schedule: 5 retries with backoff up to 15 minutes, failures kept 30 days', async () => {
+    const q = await boss.getQueue(EVALUATE_QUEUE);
+    expect(q).toMatchObject({ policy: 'key_strict_fifo', retryLimit: 5, retryDelay: 30, retryBackoff: true, retryDelayMax: 900 });
+    expect((await boss.getQueue(FAILED_QUEUE))?.retentionSeconds).toBe(30 * 24 * 60 * 60);
+  });
+
   it('a job needs a repository: there is no way to queue one without it', async () => {
     // @ts-expect-error repositoryId is required
     await expect(enqueueEvaluation(boss, { prNumber: 1 })).rejects.toThrow(/repositoryId/);
+  });
+
+  describe('a job that always fails', () => {
+    // A fast retry schedule, so the test takes seconds. The real one is in queue.ts.
+    let fast: Awaited<ReturnType<typeof startQueue>>;
+    let fastDb: TestDatabase;
+    beforeAll(async () => {
+      fastDb = await createTestDatabase();
+      const db = createDb(createPool(fastDb.url));
+      await migrate(db);
+      await db.destroy();
+      fast = await startQueue(fastDb.url, { retryLimit: 2, retryDelay: 1, retryBackoff: true, retryDelayMax: 1 });
+    });
+    afterAll(async () => {
+      await fast.stop({ graceful: false });
+      await fastDb.drop();
+    });
+
+    const BAD = 13;
+
+    it('is retried a limited number of times, then moved aside with its reason, and the repository queue goes on', async () => {
+      const attempts: number[] = [];
+      const done: string[] = [];
+      await workEvaluations(fast, async (j) => {
+        if (j.prNumber === BAD) {
+          attempts.push(j.repositoryId);
+          throw new Error('GitHub said no (the reason)');
+        }
+        done.push(`${j.repositoryId}/${j.prNumber}`);
+      });
+      await enqueueEvaluation(fast, job(5, BAD)); // fails every time
+      await enqueueEvaluation(fast, job(5, 2)); // same repository, queued behind it
+      await enqueueEvaluation(fast, job(6, 3)); // another repository
+      await until('the job behind the failing one to run', () => done.includes('5/2'), 25000);
+      expect(done).toContain('6/3');
+      await new Promise((r) => setTimeout(r, 3000)); // it must not be tried again
+      expect(attempts).toHaveLength(1 + 2); // the first try and 2 retries, then no more
+      const failed = await listFailedEvaluations(fast);
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({ repositoryId: 5, prNumber: BAD });
+      expect(failed[0]?.reason).toContain('GitHub said no (the reason)');
+    }, 40000);
+
+    it('a moved-aside job can be queued again by the repair job, and then runs', async () => {
+      const ran: string[] = [];
+      await fast.offWork(EVALUATE_QUEUE);
+      await workEvaluations(fast, async (j) => {
+        ran.push(`${j.repositoryId}/${j.prNumber}`);
+      });
+      expect(await requeueFailedEvaluations(fast)).toBe(1);
+      await until('the job to run', () => ran.includes(`5/${BAD}`), 15000);
+      expect(await listFailedEvaluations(fast)).toEqual([]);
+    }, 30000);
+
+    it('a job that fails once and then works is not moved aside', async () => {
+      let tries = 0;
+      await fast.offWork(EVALUATE_QUEUE);
+      await workEvaluations(fast, async () => {
+        tries++;
+        if (tries === 1) throw new Error('a hiccup');
+      });
+      await enqueueEvaluation(fast, job(8, 1));
+      await until('the second try', () => tries >= 2, 15000);
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(tries).toBe(2);
+      expect(await listFailedEvaluations(fast)).toEqual([]);
+    }, 30000);
+
+    it('keeps only the message of the error, cut to 500 characters, never the stack', async () => {
+      await fast.offWork(EVALUATE_QUEUE);
+      await workEvaluations(fast, async () => {
+        throw new Error(`long ${'x'.repeat(2000)}`);
+      });
+      await enqueueEvaluation(fast, job(9, 1));
+      await until('the failure to be recorded', async () => (await listFailedEvaluations(fast)).some((f) => f.repositoryId === 9), 20000);
+      const record = (await listFailedEvaluations(fast)).find((f) => f.repositoryId === 9);
+      expect(record?.reason.startsWith('long xxx')).toBe(true);
+      expect(record?.reason.length).toBe(500);
+      expect(record?.reason).not.toContain('file://');
+      expect(record?.attempts).toBe(3);
+    }, 40000);
+
+    it('a job pg-boss itself marked failed (the process died on its last try) is released by the repair job', async () => {
+      // A worker that bypasses ours: the job ends in pg-boss's own "failed" state, which holds its repository.
+      await fast.offWork(EVALUATE_QUEUE);
+      await fast.work(EVALUATE_QUEUE, { pollingIntervalSeconds: 0.5, batchSize: 1 }, async () => {
+        throw new Error(`the process died ${'y'.repeat(600)}`);
+      });
+      await enqueueEvaluation(fast, job(7, 1));
+      await until('the job to end as failed', async () => (await fast.findJobs(EVALUATE_QUEUE)).some((j) => j.state === 'failed' && (j.data as EvaluationJob).repositoryId === 7), 20000);
+      await fast.offWork(EVALUATE_QUEUE);
+      const ran: string[] = [];
+      await workEvaluations(fast, async (j) => {
+        ran.push(`${j.repositoryId}/${j.prNumber}`);
+      });
+      await enqueueEvaluation(fast, job(7, 2));
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(ran).not.toContain('7/2'); // held back by the failed job
+      expect(await setAsideStuckEvaluations(fast)).toBe(1);
+      await until('the next job to run', () => ran.includes('7/2'), 15000);
+      const record = (await listFailedEvaluations(fast)).find((f) => f.repositoryId === 7);
+      expect(record?.prNumber).toBe(1);
+      expect(record?.reason.startsWith('the process died yyy')).toBe(true);
+      expect(record?.reason).toHaveLength(500);
+      expect(await setAsideStuckEvaluations(fast)).toBe(0);
+    }, 40000);
   });
 });

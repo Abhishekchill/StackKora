@@ -1,19 +1,33 @@
-import { PgBoss } from 'pg-boss';
+import { PgBoss, type JobWithMetadata } from 'pg-boss';
 
 export const EVALUATE_QUEUE = 'evaluate';
+export const FAILED_QUEUE = 'evaluate_failed';
 
 /** Evaluate one pull request. Only ids and numbers: the worker reads everything else from GitHub. */
 export type EvaluationJob = { repositoryId: number; prNumber: number };
+
+/** A job that failed every time. Kept 30 days so the repair job (or a person) can see why and queue it again. */
+export type FailedEvaluation = EvaluationJob & { id: string; reason: string; attempts: number };
+
+type Retry = { retryLimit: number; retryDelay: number; retryBackoff: boolean; retryDelayMax: number };
+/** 6 tries: now, then after about 30 s, 1 min, 2 min, 4 min and 8 min (never more than 15 min between tries). */
+const RETRY: Retry = { retryLimit: 5, retryDelay: 30, retryBackoff: true, retryDelayMax: 900 };
+const FAILED_KEPT_SECONDS = 30 * 24 * 60 * 60;
+const REASON_MAX = 500;
 
 /**
  * Starts pg-boss (its tables live in its own `pgboss` schema, made by pg-boss itself). The queue is
  * `key_strict_fifo` on the repository id: jobs of one repository run one at a time, in order, so two events
  * can never take the last review slot together; jobs of other repositories are not held back.
+ *
+ * Strict order has a price: a job that has failed for good would hold back its repository for ever. So a
+ * job that fails every time is retried with backoff, then moved aside (see `workEvaluations`).
  */
-export async function startQueue(connectionString: string): Promise<PgBoss> {
+export async function startQueue(connectionString: string, retry: Partial<Retry> = {}): Promise<PgBoss> {
   const boss = new PgBoss(connectionString);
   await boss.start();
-  await boss.createQueue(EVALUATE_QUEUE, { policy: 'key_strict_fifo' });
+  await boss.createQueue(FAILED_QUEUE, { retentionSeconds: FAILED_KEPT_SECONDS });
+  await boss.createQueue(EVALUATE_QUEUE, { policy: 'key_strict_fifo', ...RETRY, ...retry });
   return boss;
 }
 
@@ -22,10 +36,57 @@ export async function enqueueEvaluation(boss: PgBoss, job: EvaluationJob): Promi
   await boss.send(EVALUATE_QUEUE, job, { singletonKey: String(job.repositoryId) });
 }
 
-/** One handler call per job. A handler that throws fails the job, and pg-boss retries it. */
+/** The error's message only: never its stack (file paths) and never more than REASON_MAX characters. */
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, REASON_MAX);
+
+const setAside = (boss: PgBoss, job: EvaluationJob, reason: string, attempts: number) =>
+  boss.send(FAILED_QUEUE, { repositoryId: job.repositoryId, prNumber: job.prNumber, reason, attempts });
+
+/**
+ * One handler call per job. A handler that throws fails the attempt and pg-boss tries again later. On the
+ * last try the failure is recorded in the failed queue and the job ends normally, which releases its
+ * repository: the next job of that repository runs.
+ */
 export async function workEvaluations(boss: PgBoss, handler: (job: EvaluationJob) => Promise<void>, localConcurrency = 4): Promise<void> {
-  await boss.work<EvaluationJob>(EVALUATE_QUEUE, { localConcurrency, batchSize: 1, pollingIntervalSeconds: 0.5 }, async (jobs) => {
+  await boss.work(EVALUATE_QUEUE, { localConcurrency, batchSize: 1, pollingIntervalSeconds: 0.5, includeMetadata: true }, async (jobs: JobWithMetadata<EvaluationJob>[]) => {
     // One job per batch (batchSize 1); a loop, so a changed batch size can never drop a job unhandled.
-    for (const job of jobs) await handler(job.data);
+    for (const job of jobs) {
+      try {
+        await handler(job.data);
+      } catch (error) {
+        if (job.retryCount < job.retryLimit) throw error;
+        await setAside(boss, job.data, reasonOf(error), job.retryCount + 1);
+      }
+    }
   });
+}
+
+/**
+ * A safety net for the hourly repair job: a job pg-boss itself marked failed (for example the process died on
+ * its last try) would hold back its repository for ever. Move each one to the failed queue and delete it.
+ * Returns how many were moved.
+ */
+export async function setAsideStuckEvaluations(boss: PgBoss): Promise<number> {
+  const stuck = (await boss.findJobs<EvaluationJob>(EVALUATE_QUEUE)).filter((j) => j.state === 'failed');
+  for (const job of stuck) {
+    const message = (job.output as { message?: unknown } | null)?.message;
+    await setAside(boss, job.data, typeof message === 'string' ? message.slice(0, REASON_MAX) : 'the job failed', job.retryCount + 1);
+    await boss.deleteJob(EVALUATE_QUEUE, job.id);
+  }
+  return stuck.length;
+}
+
+export async function listFailedEvaluations(boss: PgBoss): Promise<FailedEvaluation[]> {
+  const jobs = await boss.findJobs<EvaluationJob & { reason: string; attempts: number }>(FAILED_QUEUE);
+  return jobs.map((j) => ({ id: j.id, repositoryId: j.data.repositoryId, prNumber: j.data.prNumber, reason: j.data.reason, attempts: j.data.attempts }));
+}
+
+/** Queue every moved-aside job again and forget its failure record. Returns how many. */
+export async function requeueFailedEvaluations(boss: PgBoss): Promise<number> {
+  const failed = await listFailedEvaluations(boss);
+  for (const f of failed) {
+    await enqueueEvaluation(boss, { repositoryId: f.repositoryId, prNumber: f.prNumber });
+    await boss.deleteJob(FAILED_QUEUE, f.id);
+  }
+  return failed.length;
 }
