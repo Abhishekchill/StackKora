@@ -289,5 +289,5 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 - [x] Pull requests write is enough to create and apply labels (also comments; Issues stays read-only)
 - [x] The app can see when a fork's CI is waiting for approval (workflow run, `action_required`)
 - [x] CI results can be tied to GitHub Actions, not just to a check name (app ID 15368)
-- [ ] The linked-issue data is reliable for fork PRs
-- [ ] Passing and failing statuses display clearly on fork PRs
+- [x] The linked-issue data is reliable for fork PRs (closed issues stay listed with their state; a PR aimed at a non-default branch has none)
+- [x] Passing and failing statuses display clearly on fork PRs (owner view; the check does not block merging unless required)

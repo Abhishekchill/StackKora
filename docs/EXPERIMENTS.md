@@ -48,6 +48,14 @@ throwaway; the results recorded here are what we keep.
 
    Expected: the repository name and exactly the permissions above.
 
+## Exception granted on 9 December 2026
+
+For the sandbox only (`Abhishekchill/stackkora-sandbox`), the owner allowed the
+test app to edit the title, description and base branch of PR #3, and to delete
+the stray `Closes #1` comment on it. Never `Abhishekchill/StackKora`. Never
+merge or close PR #3. Closing issues stays a manual step: the app has no
+Issues write.
+
 ## The experiments
 
 `N` is the pull request number. Do 2 first: it needs a fork PR whose CI has not
@@ -103,12 +111,16 @@ Create two issues, one labelled `accepted`. Run
 | Body mentions `#1` without a keyword | None | Pass: empty list (body `Related to #1`) |
 | Keyword removed from the body | None | Pass: going from `Closes #1, closes #2` to `Related to #1` emptied the list within a minute |
 | Issue linked from the PR sidebar by the maintainer | That issue | Pass: issue 1 with `accepted`, body only said `Related to #1` |
-| PR targets a non-default branch, with `Closes #1` | None (rule would hold it) | |
-| Linked issue is closed | Listed with state `CLOSED` | |
+| PR targets a non-default branch, with `Closes #1` | None (rule would hold it) | Pass: empty list with base `dev` and the saved body `Closes #1`. Control: base back to `main` gave issue 1 at once |
+| Linked issue is closed | Listed with state `CLOSED` | Pass: issue 1 listed with `state: CLOSED` and its `accepted` label |
 
 Pass: every row matches, or the difference is one the rule can handle.
 
-Result: _not run_
+Result: **passed** (9 December 2026, PR #3). All seven rows match. The data
+follows body edits within a minute, sidebar links count like keywords, a PR aimed
+at a non-default branch has no link, and a closed issue is still listed, so the
+rule must check `state == OPEN` itself. One mistake worth remembering: a
+`Closes` line typed into a comment does nothing; only the description counts.
 
 ### 5. Statuses display clearly on fork PRs
 
@@ -119,7 +131,14 @@ maintainer and as the contributor.
 
 Pass: both can tell the result apart and read the title and summary.
 
-Result: _not run_
+Result: **passed in part** (9 December 2026, PR #3). Checked as the repository
+owner: the PR summary read "1 failing, 1 needs attention, 1 pending" with a bar
+in green, grey, orange and red, and the merge box said "Able to merge: some
+non-required checks are failing or still in progress". Not checked: reading each
+check's title and summary text, and the view of an outsider (skipped: the
+repository is public and the summary is the same for everyone). Consequence: the
+gate's check does not block merging unless a project makes it required, which
+matches the advice to leave it optional until trusted.
 
 ## Afterwards
 
