@@ -70,7 +70,12 @@ Open a PR from the second account's fork. Before approving, run
 Pass: the first output marks the run `action_required` and the second does not.
 Record the exact fields.
 
-Result: _not run_
+Result: **passed** (9 December 2026, PR #3 from a fork, author association `NONE`).
+Before approval, `GET /repos/{repo}/actions/runs?head_sha=SHA` returned one run
+with `status: completed` and `conclusion: action_required`, and the check-runs
+list for that commit was empty. After approval the run said `conclusion: success`
+and one check run existed. The rule must therefore read workflow runs, not check
+runs, to see a held PR.
 
 ### 3. CI results can be tied to GitHub Actions
 
@@ -80,7 +85,10 @@ posts its own passing check called `test`, as an impostor.
 Pass: the real `test` has app slug `github-actions` and the impostor has ours.
 Record the GitHub Actions app ID.
 
-Result: _not run_
+Result: **passed** (9 December 2026). The real `test` check has app ID `15368`
+(slug `github-actions`). The impostor, same name and also `success`, has our
+app's ID. The rule must match on app ID, not on name. A PR that edits the
+workflow itself still runs as `github-actions`, which is why protected paths exist.
 
 ### 4. Linked-issue data is reliable for fork PRs
 

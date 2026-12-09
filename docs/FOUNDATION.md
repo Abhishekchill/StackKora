@@ -285,7 +285,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 ## GitHub assumptions to test
 
 - [ ] Pull requests write is enough to create and apply labels
-- [ ] The app can see when a fork's CI is waiting for approval
-- [ ] CI results can be tied to GitHub Actions, not just to a check name
+- [x] The app can see when a fork's CI is waiting for approval (workflow run, `action_required`)
+- [x] CI results can be tied to GitHub Actions, not just to a check name (app ID 15368)
 - [ ] The linked-issue data is reliable for fork PRs
 - [ ] Passing and failing statuses display clearly on fork PRs
