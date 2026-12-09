@@ -145,3 +145,37 @@ matches the advice to leave it optional until trusted.
 Update the checklist in `FOUNDATION.md`, change the design where an assumption
 failed, delete `experiments/` (and its entry in `tsconfig.json`), and delete the
 test app's key.
+
+## Phase 3a: backtest experiments (9 December 2026)
+
+Read-only, on the public repository `fastify/fastify` (private: false), with a
+fine-grained read-only token that was never printed. About 25 requests; the rate
+limit was at 4977 of 5000 afterwards. Scripts were throwaway, outside the project.
+
+Why fastify: well known, medium-sized, steady outside PRs, GitHub Actions CI.
+
+### Findings
+
+| Question | Result |
+| --- | --- |
+| Do closing links survive on merged PRs? | **Yes.** `closingIssuesReferences` listed the issue on merged PRs back to 2017 (#149 → #148). |
+| Is the linked issue's state today the state at merge? | **No.** Every linked issue is `CLOSED` now. The backtest must rebuild state from events. |
+| Do issue events give the state at merge? | **Yes.** `timelineItems` (labeled, unlabeled, closed, reopened) has the data. PR #2806 → issue #1107: closed 2018, reopened 2021-01-17, closed again at the merge. PR #2778 → issue #2760: label `semver-minor` added in 2023, two years after the merge, so today's labels are wrong. |
+| The merge's own close event | The `ClosedEvent` has the same timestamp as `mergedAt`. It is caused by the merge, so replay only events **strictly before** the merge time. |
+| Event list size | `first: 50` returned `totalCount`; if it is above 50 the replay must page, else the fact is unknown. |
+| Base branch | Old PRs have base `master`; the repository's default is `main` today. Merged PRs also have base `next`. Judging against today's default would hold almost every old PR, so a PR whose base is not the current default is reported as unknown for the base-dependent rules, with the reason. |
+| CI results for old PRs | PRs from 2016 to 2025 and Jan 2026 have **0 check runs and 0 workflow runs**; April 2026 onward has results (33 to 41 check runs). The limit sits between 7 and 10 months ago. Empty cannot be told from "never ran", so empty is **unknown**, never a pass. |
+| CI app IDs | `15368` (GitHub Actions) and `156372` (a security app) both appear, so matching by app ID works on real data. |
+| Legacy commit statuses | None on any sampled PR. Not needed. |
+| Edited descriptions | `lastEditedAt` is available. In the 12 sampled PRs none was edited after the merge, but several were edited before it. |
+| Authors | `authorAssociation` is present (MEMBER, CONTRIBUTOR, NONE). Deleted accounts have a null author, so the author is unknown. |
+| Labels | fastify has **no triage label** (`accepted` or similar). The backtest contract for it uses `accepted_issue` off. |
+| Required checks | The branch-protection endpoint answers 403 (needs admin), so the required check names must come from the contract, matched against the workflow and check names seen on recent PRs. |
+
+### Consequences for the build
+
+- Replay issue events strictly before the merge time; unknown when the list is incomplete.
+- Empty CI is unknown. Add the age at which results disappear to the report as a note.
+- Base branch other than today's default: unknown for rules that depend on it.
+- Null author: unknown, never exempt.
+- The contract is chosen per project and printed at the top of the report.
