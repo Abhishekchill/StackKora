@@ -17,7 +17,7 @@ export function matchesName(pattern: string, name: string): boolean {
       n++;
     } else if (star >= 0) {
       p = star + 1;
-      n = resume;
+      n = ++resume;
     } else return false;
   }
   while (pattern[p] === '*') p++;
