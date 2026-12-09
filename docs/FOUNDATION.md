@@ -310,6 +310,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 12 | A skipped required check is pending; `rules.required_checks.allow_skipped` allows it | A skipped check did not run, so it proves nothing | Projects that skip tests on docs-only PRs must opt in | Accepted |
 | 13 | Write access exempts, not the GitHub role: MEMBER and COLLABORATOR alone do not; an exemption that cannot be read gives `checking` | In an organisation real maintainers show as MEMBER, but MEMBER also covers people with no repository access. Never blame a possibly trusted author for an unreadable fact | Needs a fact that may cost an extra GitHub request per author | Accepted |
 | 14 | The contract is read as YAML 1.2, at most 32 KiB, one document, with no anchors, aliases or tags | A contract is tiny. Aliases and tags are how parser attacks and surprises are built, and YAML 1.1 would turn `no` into `false` and quietly switch a rule off | Authors cannot reuse a block with an anchor | Accepted |
+| 15 | The backtest reads public repositories only, through one read-only client: GET, and GraphQL queries (mutations are refused); it never follows redirects, caches by ETag in `~/.cache/stackkora` (mode 0700, no token inside), waits for rate-limit resets and reports its cost | A backtest must be safe to run on anyone's public project with a read-only token | A wrong guess costs time, not data. GraphQL answers are reused for one hour | Accepted |
 
 ## GitHub assumptions to test
 
