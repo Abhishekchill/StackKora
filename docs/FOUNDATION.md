@@ -293,6 +293,27 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 
 **Backtest limits.** Old PRs were never asked to follow new rules. Each test contract will therefore copy the project's written rules from that period. Missing history is reported as "unknown", never as a pass.
 
+**Phase 3a is done (9 December 2026).** The gate was "under 5% of merged outside PRs held across 5 repos, and every one explained". With each project's final contract: fastify 0 of 31, eslint 3 of 63, material-ui 0 of 34, vite 0 of 53, home-assistant 0 of 82, so 3 of 263 (1.1%). The three are eslint `feat:` PRs merged without a linked accepted issue (#21577, #21469, #21400). The caveat is in `docs/BACKTEST-SUMMARY.md`: only each project's first run was held-out, and the first runs were worse (material-ui 8 of 34 held, home-assistant judged nothing). The gate is met with tuned contracts, not with first guesses.
+
+**What we learned about onboarding.** Every one of the five first contracts had a mistake, so the first contract of a real project will too, and onboarding is the biggest risk.
+1. *The mistakes were different each time:* path-filtered CI (fastify); an accepted issue demanded for every change, and a tests rule that held type, locale and comment changes (eslint, material-ui); a required check that ends `skipped` (vite); a required check written as a check run that is really a commit status (home-assistant).
+2. *A project's documents are not its rules.* CONTRIBUTING files name stale checks, and say "ideally" where a rule would be. The branch ruleset gives the real required checks, but it lists a check and an integration id without saying whether it is a check run or a commit status.
+3. *Some mistakes a machine can find, some only a person can.* `stackkora doctor` finds names, types, app ids, creators, labels, paths and skipped checks. It cannot tell that a project does not really enforce an accepted issue. That needs the backtest and the maintainer going through the held PRs.
+4. *An empty result is not a good result.* The first home-assistant run held 0 PRs because all 104 were "checking", not because 104 passed. The backtest report counts "checking" PRs as judged; a report where almost none are eligible should say so loudly. Not done yet.
+5. *Start in `observe` mode,* and run `doctor` then a backtest before anything is switched on. Commit statuses expire after about 90 days, so a project that uses them cannot be backtested far back.
+
+**Phase 3b needs.** Not started. In order:
+1. The gate: 3 maintainers agree to a trial **before** 3b starts. Interviews are in `docs/INTERVIEW.md`; no agreements are recorded yet. The owner decides when 3b starts.
+2. Database first: Postgres, Kysely SQL migrations, pg-boss; the engine stays free of it.
+3. The webhook receiver: verify the signature on the raw body before parsing; the app's private key only through `APP_KEY_PATH`.
+4. GitHub App authentication (installation tokens), with the smallest permissions that work, checked against experiments 1 to 5.
+5. Read the contract from the default branch only; report an invalid contract to maintainers as a check, never fall back to defaults silently.
+6. The write-access fact and the vouched-file format (the two tasks above), and how `exempt` decides who skips the rules.
+7. Rebuild facts for a live PR from the same readers the backtest uses (`packages/github`), plus what the backtest could not do: workflow runs for fork PRs held for approval (`approve-ci`), the open PRs needed by `competing_pr`, and whether a status set on a fork's copy of a commit shows on the PR (decision 21).
+8. Write back: one check run, one comment, one `intake/` label; `intake/override`; never close a PR. Read the check text as a maintainer and as an outsider (the experiment 5 gap).
+9. Persist the queue and the review slots; start in `observe` mode, so nothing blocks anyone until a maintainer turns it on.
+10. Onboarding on install: run what `doctor` does against the installation (the app can read private repositories, so which permissions it needs for check runs, statuses and the ruleset must be tested first, not assumed), and show the result to the maintainer before enforcement. Reading the branch ruleset for required checks would make `doctor` stronger; it was not added in 3a.
+
 ## Decision records
 
 | # | Decision | Reason | Cost accepted | Status |
@@ -319,6 +340,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 20 | `rules.accepted_issue.required_when.title_prefixes`: an issue is needed when the PR title is a Conventional Commit of a listed type; any one of lines, paths or title is enough | Projects such as eslint say "small changes, such as bug fixes, documentation updates, or package upgrades don't require an issue", and their titles already carry the kind of change | A contributor can mislabel a title to skip the issue; this stops low effort, not determined people | Accepted |
 | 21 | Required checks can be commit statuses (`status: true`), trusted by context name plus creator: one of `creators`, or by default any User account (not a Bot). Statuses are read from the base repository only, the highest id per context wins, and in a backtest none at all is unknown (statuses expire after about 90 days) | CircleCI and Jenkins report statuses, not check runs. A workflow token posts as `github-actions[bot]`, so a Bot is where a faked success could come from. CircleCI's creator is a maintainer account that varies per job, so it cannot be pinned | Whoever has write access to the base repository can post a status and is trusted. Whether a fork's copy of a commit can show a status on the PR was not proved by reading | Accepted |
 | 22 | Per-rule severity: `rules.<rule>.level: hold \| warn`. A rule at `warn` never holds a PR: any result that is not a pass (fail, unknown, pending) becomes a warning shown to the maintainer. Defaults: `tests_changed` warns, every other rule holds (`competing_pr` only ever warns and has no level) | Across fastify, eslint and material-ui, `tests_changed` held type-only, locale, comment and build changes: PRs the maintainers merged. A test rule is a good prompt but a poor gate | A project that wants tests enforced must say `level: hold`. A warning can be ignored | Accepted |
+| 23 | `stackkora doctor <owner/repo> --contract <file>`: a read-only onboarding check on the 20 most recent PRs, the labels and the file list. It reports required checks (run, status, wrong app, bot creator, never seen, often skipped, on only some PRs), missing labels and unmatched paths, each with the exact fix. What it cannot tell is `[unknown]`, never ok. Exit 0 none, 1 problems, 2 could not run | Every first contract had a mistake. Proved on the first vite contract (a skipped check) and the first home-assistant contract (`ha-bot` is a status, not a check run): it caught both, and reports both fixed contracts as clean | 20 PRs is a small sample; "often" is a guess (2 PRs and a quarter); public repositories only; a very large repository's file list is unknown, so its paths are not checked | Accepted |
 
 ## GitHub assumptions to test
 

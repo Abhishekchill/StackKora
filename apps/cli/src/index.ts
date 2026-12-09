@@ -1,5 +1,6 @@
 import { RULE_NAMES, parseContractText } from '@stackkora/engine';
 import { BACKTEST_USAGE, realDeps, runBacktest, type Deps } from './backtest.ts';
+import { DOCTOR_USAGE, runDoctor } from './doctor.ts';
 import { readLimited, type Io } from './contractFile.ts';
 
 export type { Io };
@@ -11,6 +12,8 @@ const USAGE = [
   'Exit codes: 0 valid, 1 not valid, 2 could not run (bad usage or unreadable file).',
   '',
   ...BACKTEST_USAGE,
+  '',
+  ...DOCTOR_USAGE,
 ];
 
 function validate(path: string, io: Io): number {
@@ -55,6 +58,10 @@ export function run(argv: readonly string[], io: Io): number {
     io.err('stackkora backtest reads from GitHub, so it must be started through main().');
     return 2;
   }
+  if (command === 'doctor') {
+    io.err('stackkora doctor reads from GitHub, so it must be started through main().');
+    return 2;
+  }
   if (command !== 'validate') {
     io.err(`Unknown command ${JSON.stringify(command)}. Run "stackkora --help".`);
     return 2;
@@ -76,7 +83,9 @@ export function run(argv: readonly string[], io: Io): number {
   return validate(rest[0] as string, io);
 }
 
-/** The whole command line, including `backtest`, which talks to GitHub and so cannot be synchronous. */
+/** The whole command line, including `backtest` and `doctor`, which talks to GitHub and so cannot be synchronous. */
 export async function main(argv: readonly string[], io: Io, deps: Deps = realDeps()): Promise<number> {
-  return argv[0] === 'backtest' ? runBacktest(argv.slice(1), io, deps) : run(argv, io);
+  if (argv[0] === 'backtest') return runBacktest(argv.slice(1), io, deps);
+  if (argv[0] === 'doctor') return runDoctor(argv.slice(1), io, deps);
+  return run(argv, io);
 }

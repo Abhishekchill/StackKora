@@ -269,6 +269,30 @@ The description must contain a line starting with the marker (default
   `AI use: N/A` pass.
 - With several marker lines, one real answer is enough.
 
+## Check a contract before using it (`stackkora doctor`)
+
+```
+pnpm stackkora doctor owner/repo --contract path/to/stackkora.yml
+```
+
+`validate` only proves the file is well formed. `doctor` proves it fits the repository, using
+the 20 most recently updated PRs (any state), the labels and the file list. It is read-only and
+public repositories only. It reports, each with the exact fix:
+
+- **Each required check**: found as a check run (with its app), found as a commit status (and
+  who made it), or never seen. It spots a check written as a run that is really a status (or the
+  reverse), the wrong app id, a status made only by a Bot that is not in `creators`, a name that is
+  close but not exact, a check **skipped often** (suggests `allow_skipped`, and `when_paths` when
+  top-level folders tell the PRs apart), and a check that appears on only some PRs (suggests `when_paths`).
+  "Often" means at least 2 PRs and at least a quarter of them.
+- **Labels** in `accepted_issue` that do not exist in the repository.
+- **Path patterns you wrote** (not the defaults) that match no file, and a `vouched_file` that is not there.
+
+What it cannot tell is reported as `[unknown]`, never as ok: no recent PR has CI results, none touched
+the paths a check is limited to, more than 500 labels, or a repository too large for GitHub to list
+every file. It does not judge whether a rule is a good idea: whether the project really enforces
+an accepted issue, or tests, only a backtest and the maintainers can tell.
+
 ## Example
 
 Errors for entries in the shorthand list are reported under `checks`, for
