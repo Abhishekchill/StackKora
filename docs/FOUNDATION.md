@@ -268,6 +268,8 @@ The work is estimated at 190 hours. In calendar time that is about 16 weeks at 1
 
 Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers something concrete to react to. If fewer than 3 of 10 want a trial, stop before 3b and rethink.
 
+**Engine stages (Phase 3a).** 1 contract schema, 2 facts and results, 3 the seven rules, 4 combining rules into one decision, then queue logic and the CLI. Stage 4 will add `exempt.bots` (for example `dependabot[bot]` and `renovate[bot]`): dependency updates change lockfiles by thousands of lines and would always fail the size rule, so bots listed there skip the rules and the queue. `exempt.users` already accepts bot names, so Stage 4 decides whether the two lists merge.
+
 **Carried to Phase 3b.** Experiment 5 left a gap: read each check's title and summary text as a maintainer and as an outsider, and confirm they are readable. The status check does not block merging unless a project makes it required.
 
 **Backtest limits.** Old PRs were never asked to follow new rules. Each test contract will therefore copy the project's written rules from that period. Missing history is reported as "unknown", never as a pass.
