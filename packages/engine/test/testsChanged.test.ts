@@ -1,0 +1,77 @@
+import { describe, expect, test } from 'vitest';
+import { known, unknownFact } from '../src/facts.ts';
+import { checkTestsChanged } from '../src/rules/testsChanged.ts';
+import { makeFacts } from './helpers.ts';
+
+const defaults = {
+  test_paths: ['**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/test_*.py', '**/test/**', '**/tests/**', '**/__tests__/**'],
+  ignore_paths: ['**/*.md', 'docs/**'],
+};
+const run = (files: string[], settings = defaults) => checkTestsChanged(settings, makeFacts({ changedFiles: known(files) }));
+
+describe('tests changed', () => {
+  test('source and tests together pass', () => {
+    expect(run(['src/a.ts', 'src/a.test.ts'])).toEqual({
+      rule: 'tests_changed',
+      verdict: 'pass',
+      reason: 'This PR changes tests along with its source files.',
+    });
+  });
+
+  test('source without tests fails, naming the source files', () => {
+    expect(run(['src/a.ts', 'src/b.ts'])).toEqual({
+      rule: 'tests_changed',
+      verdict: 'fail',
+      reason: 'This PR changes source files ("src/a.ts", "src/b.ts") but no test files. Add or update a test that covers the change.',
+    });
+  });
+
+  test('only tests changed passes', () => {
+    expect(run(['tests/a.py']).verdict).toBe('pass');
+  });
+
+  test('only documentation changed passes, as no tests are needed', () => {
+    expect(run(['README.md', 'docs/guide.txt'])).toEqual({
+      rule: 'tests_changed',
+      verdict: 'pass',
+      reason: 'This PR changes no source files, so no tests are needed.',
+    });
+  });
+
+  test('an empty change passes', () => {
+    expect(run([]).verdict).toBe('pass');
+  });
+
+  test.each([
+    'a.test.ts', 'src/a.spec.js', 'pkg/util_test.go', 'pkg/test_util.py', 'src/test/Helper.java',
+    'src/tests/helper.rb', 'src/__tests__/a.ts', 'lib/SRC/Tests/x.ts',
+  ])('%s counts as a test file', (file) => {
+    expect(run(['src/main.ts', file]).verdict).toBe('pass');
+  });
+
+  test.each(['lib/contest.ts', 'latest/a.ts', 'src/attest.py', 'src/testing.ts', 'src/a.tests'])(
+    '%s is not a test file',
+    (file) => {
+      expect(run([file]).verdict).toBe('fail');
+    },
+  );
+
+  test('a markdown file inside a tests folder is a test file, not documentation', () => {
+    expect(run(['src/a.ts', 'tests/readme.md']).verdict).toBe('pass');
+  });
+
+  test('the lists are configurable', () => {
+    const custom = { test_paths: ['spec/**'], ignore_paths: [] };
+    expect(run(['src/a.ts', 'spec/a.rb'], custom).verdict).toBe('pass');
+    expect(run(['src/a.ts', 'src/a.test.ts'], custom).verdict).toBe('fail');
+    expect(run(['README.md'], custom).verdict).toBe('fail');
+  });
+
+  test('an unknown file list is unknown, never a pass', () => {
+    expect(checkTestsChanged(defaults, makeFacts({ changedFiles: unknownFact('Could not read the changed files.') }))).toEqual({
+      rule: 'tests_changed',
+      verdict: 'unknown',
+      reason: 'Could not read the changed files.',
+    });
+  });
+});

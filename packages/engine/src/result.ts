@@ -26,6 +26,9 @@ const names: Record<RuleName, null> = {
 };
 export const RULE_NAMES = Object.keys(names) as RuleName[];
 
+/** What a rule is configured with, once it is known to be switched on. */
+export type Settings<R extends RuleName> = NonNullable<Contract['rules'][R]>;
+
 export type RuleResult = {
   rule: RuleName;
   verdict: Verdict;

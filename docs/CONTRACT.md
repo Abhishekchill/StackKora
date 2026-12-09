@@ -63,15 +63,46 @@ Only these are special:
   (`docs/**`, `**/*.test.*`, never `a**b`).
 
 Everything else, including `(`, `[` and `.`, is literal, so `src/[id]/page.ts`
-and `.env` work. There are no regular expressions. A pattern is rejected when it
+and `.env` work.
+
+How patterns match a changed file's path:
+- Capital letters do not matter, so `.GitHub/Workflows/` cannot sidestep
+  `.github/workflows/**`.
+- Dotfiles and dot folders are matched, unlike in a shell: `*` matches `.env`
+  and `**` goes into `.github`.
+- `**` also matches no folders: `a/**/b` matches `a/b`, and `**/*.md` matches
+  `README.md`.
+- A trailing `**` needs something inside: `docs/**` matches `docs/a.md` but not a
+  file named `docs`.
+- A trailing `/` means the folder and everything in it: `docs/` is `docs/**`. There are no regular expressions. A pattern is rejected when it
 is empty, longer than 200 characters, contains a control character or `\`,
 starts with `/`, or contains a `..` folder. A list holds at most 50 patterns.
+
+### Protected paths
+
+Fails when any changed file matches a pattern, and names up to three of the
+files. An empty list protects nothing.
+
+### Tests changed
+
+A changed file is a **test** when it matches `test_paths` (checked first, so a
+markdown file in a `tests` folder is a test). A **source** file is any changed
+file that is neither a test nor matched by `ignore_paths`.
+- No source files changed: passes (nothing needs a test).
+- Source files and at least one test file changed: passes.
+- Source files and no test file: fails.
 
 ### AI disclosure marker
 
 The description must contain a line starting with the marker (default
-`AI use:`) followed by an answer. Empty text, or a placeholder such as `<...>`,
-fails.
+`AI use:`) followed by an answer on **the same line**.
+- Capitals, list and quote marks, and bold (`**AI use:** none`) are ignored.
+- Lines inside `<!-- ... -->` do not count, so instructions left in a PR template
+  are not an answer. An unclosed comment hides the rest of the description.
+- The answer fails when it is empty, or has no letter or digit once `<...>`
+  placeholders are removed, or is only `TODO` or `TBD`. `AI use: none` and
+  `AI use: N/A` pass.
+- With several marker lines, one real answer is enough.
 
 ## Example
 

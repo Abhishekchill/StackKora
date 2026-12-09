@@ -12,7 +12,9 @@ Read it before planning any work. It is the source of truth for scope.
 - Decided on 8 December 2026: no AI-written questions in the first release; limit
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
-  rules, 4 combining rules into a decision (adds `exempt.bots`), then queue logic and CLI. The database
+  rules (size, protected paths, tests changed, AI disclosure done; accepted issue,
+  required checks, competing PR next), 4 combining rules into a decision (bot
+  names in `exempt.users` match only Bot accounts), then queue logic and CLI. The database
   starts Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in

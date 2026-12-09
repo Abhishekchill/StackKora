@@ -268,7 +268,7 @@ The work is estimated at 190 hours. In calendar time that is about 16 weeks at 1
 
 Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers something concrete to react to. If fewer than 3 of 10 want a trial, stop before 3b and rethink.
 
-**Engine stages (Phase 3a).** 1 contract schema, 2 facts and results, 3 the seven rules, 4 combining rules into one decision, then queue logic and the CLI. Stage 4 will add `exempt.bots` (for example `dependabot[bot]` and `renovate[bot]`): dependency updates change lockfiles by thousands of lines and would always fail the size rule, so bots listed there skip the rules and the queue. `exempt.users` already accepts bot names, so Stage 4 decides whether the two lists merge.
+**Engine stages (Phase 3a).** 1 contract schema, 2 facts and results, 3 the seven rules, 4 combining rules into one decision, then queue logic and the CLI. Stage 4 handles bots through the one `exempt.users` list: dependency updates change lockfiles by thousands of lines and would always fail the size rule, so a project lists `dependabot[bot]` or `renovate[bot]` there. A name ending in `[bot]` matches only when the author's GitHub account type is Bot, so a person cannot take a bot's name. There is no separate `exempt.bots` list.
 
 **Carried to Phase 3b.** Experiment 5 left a gap: read each check's title and summary text as a maintainer and as an outsider, and confirm they are readable. The status check does not block merging unless a project makes it required.
 
@@ -288,6 +288,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 8 | Unfinished or unreadable CI shows `pending` | Missing information is never a pass | One more status to explain | Accepted |
 | 9 | The product is named StackKora; labels keep the `intake/` prefix | The prefix tells contributors what a label means | Labels do not carry the product name | Accepted |
 | 10 | Every linked issue must be open and accepted | Otherwise `Closes #1, closes #2` would close an unapproved issue on merge | Stricter than "at least one" | Accepted |
+| 11 | One exempt list; a `[bot]` name matches only a Bot account | Bots need an exemption from the size rule, and one list is simpler | A person cannot be named like a bot to get in | Accepted |
 
 ## GitHub assumptions to test
 
