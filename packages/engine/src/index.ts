@@ -5,6 +5,7 @@ export {
   known,
   unknownFact,
   type CheckRun,
+  type FileChange,
   type Fact,
   type LinkedIssue,
   type OtherPr,
@@ -28,6 +29,6 @@ export { checkAcceptedIssue } from './rules/acceptedIssue.ts';
 export { checkAiDisclosure } from './rules/aiDisclosure.ts';
 export { checkCompetingPr } from './rules/competingPr.ts';
 export { checkProtectedPaths } from './rules/protectedPaths.ts';
-export { checkRequiredChecks } from './rules/requiredChecks.ts';
+export { applicableChecks, checkRequiredChecks, usesWhenPaths } from './rules/requiredChecks.ts';
 export { checkSize } from './rules/size.ts';
 export { checkTestsChanged } from './rules/testsChanged.ts';

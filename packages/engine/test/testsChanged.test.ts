@@ -6,6 +6,7 @@ import { makeFacts } from './helpers.ts';
 const defaults = {
   test_paths: ['**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/test_*.py', '**/test/**', '**/tests/**', '**/__tests__/**'],
   ignore_paths: ['**/*.md', 'docs/**'],
+  source_paths: null as string[] | null,
 };
 const run = (files: string[], settings = defaults) => checkTestsChanged(settings, makeFacts({ changedFiles: known(files) }));
 
@@ -67,7 +68,7 @@ describe('tests changed', () => {
   });
 
   test('the lists are configurable', () => {
-    const custom = { test_paths: ['spec/**'], ignore_paths: [] };
+    const custom = { test_paths: ['spec/**'], ignore_paths: [], source_paths: null };
     expect(run(['src/a.ts', 'spec/a.rb'], custom).verdict).toBe('pass');
     expect(run(['src/a.ts', 'src/a.test.ts'], custom).verdict).toBe('fail');
     expect(run(['README.md'], custom).verdict).toBe('fail');
@@ -79,5 +80,38 @@ describe('tests changed', () => {
       verdict: 'unknown',
       reason: 'Could not read the changed files.',
     });
+  });
+});
+
+describe('source_paths: only files matching them need tests', () => {
+  const only = { ...defaults, source_paths: ['lib/**', 'fastify.js'] };
+
+  test('a change outside source_paths needs no tests', () => {
+    expect(run(['scripts/release.sh', 'examples/a.js'], only)).toEqual({
+      rule: 'tests_changed',
+      verdict: 'pass',
+      reason: 'This PR changes no source files, so no tests are needed.',
+    });
+  });
+
+  test('a test file inside source_paths is never source', () => {
+    expect(run(['lib/route.test.js'], only).reason).toBe('This PR changes no source files, so no tests are needed.');
+  });
+
+  test('a change inside source_paths without tests fails, naming only those files', () => {
+    expect(run(['lib/route.js', 'scripts/x.sh'], only).reason).toBe('This PR changes source files ("lib/route.js") but no test files. Add or update a test that covers the change.');
+  });
+
+  test('a test file under a source path is a test, not source', () => {
+    expect(run(['lib/route.test.js'], only).reason).toBe('This PR changes no source files, so no tests are needed.');
+    expect(run(['lib/route.js', 'lib/route.test.js'], only).verdict).toBe('pass');
+  });
+
+  test('ignore_paths still win over source_paths', () => {
+    expect(run(['lib/NOTES.md'], only).verdict).toBe('pass');
+  });
+
+  test('without source_paths, everything not a test and not ignored is source', () => {
+    expect(run(['scripts/release.sh']).verdict).toBe('fail');
   });
 });

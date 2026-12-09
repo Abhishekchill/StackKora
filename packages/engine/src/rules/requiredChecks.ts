@@ -1,4 +1,5 @@
 import type { CheckRun, PullRequestFacts } from '../facts.ts';
+import { matchesAny } from '../paths.ts';
 import { quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
 
@@ -24,11 +25,40 @@ function stateOf(run: CheckRun | undefined, allowSkipped: boolean): State {
  * approve-ci. Otherwise anything unfinished or missing is pending. Only a full set
  * of finished, passing checks is a pass.
  */
-export function checkRequiredChecks(settings: Settings<'required_checks'>, facts: PullRequestFacts): RuleResult {
-  const { checks: required, allow_skipped: allowSkipped } = settings;
-  return needs('required_checks', { ci: facts.ci }, ({ ci }) => {
-    if (required.length === 0) return result('required_checks', 'pass', 'No checks are required.');
+type RequiredCheck = Settings<'required_checks'>['checks'][number];
 
+/**
+ * A check with `when_paths` (its own, else the rule's) is required only if the PR changes
+ * a file matching one of them. That is how a project whose CI is path-filtered says so.
+ */
+function applies(check: RequiredCheck, ruleWhen: readonly string[] | null, files: readonly string[]): boolean {
+  const when = check.when_paths ?? ruleWhen;
+  return when === null || files.some((f) => matchesAny(when, f));
+}
+
+/** Whether any check uses `when_paths`, so that the changed files decide which checks are required. */
+export const usesWhenPaths = (settings: Settings<'required_checks'>): boolean =>
+  settings.when_paths !== null || settings.checks.some((c) => c.when_paths !== null);
+
+/** The checks required for these changed files. With `null` (files unknown) it is all of them. */
+export function applicableChecks(settings: Settings<'required_checks'>, files: readonly string[] | null): RequiredCheck[] {
+  return files === null ? [...settings.checks] : settings.checks.filter((c) => applies(c, settings.when_paths, files));
+}
+
+export function checkRequiredChecks(settings: Settings<'required_checks'>, facts: PullRequestFacts): RuleResult {
+  const { allow_skipped: allowSkipped } = settings;
+  if (settings.checks.length === 0) return result('required_checks', 'pass', 'No checks are required.');
+
+  let required = settings.checks;
+  if (usesWhenPaths(settings)) {
+    // Which checks apply depends on the changed files, so an unknown list means we cannot tell.
+    if (!facts.changedFiles.known) return result('required_checks', 'unknown', facts.changedFiles.why);
+    const files = facts.changedFiles.value;
+    required = applicableChecks(settings, files);
+    if (required.length === 0) return result('required_checks', 'pass', 'No required check applies to the files this PR changes.');
+  }
+
+  return needs('required_checks', { ci: facts.ci }, ({ ci }) => {
     const current = ci.checkRuns.filter((run) => run.headSha === facts.headSha);
     const held = ci.workflowRuns.some(
       (w) => w.headSha === facts.headSha && w.status === 'completed' && w.conclusion === 'action_required',

@@ -14,7 +14,7 @@ Read it before planning any work. It is the source of truth for scope.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
   rules (done), 4 combining rules into a decision
   (done), 5 the queue (done), 6 the CLI: `validate` (done), then `backtest` in three steps: (1) GitHub client
-  with disk cache and rate limits (done), (2) rebuilding facts as of the merge time (done), (3) classification, report, `--dry-run` and `--no-exemptions` (done; first real run on fastify next). The database
+  with disk cache and rate limits (done), (2) rebuilding facts as of the merge time (done), (3) classification, report, `--dry-run` and `--no-exemptions` (done; first fastify run done). Then general settings (decision 18): `required_checks.when_paths`, `tests_changed.source_paths`, `size.ignore`, status `maintainer-review` (done); rerun fastify and run eslint next. The database
   starts Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in

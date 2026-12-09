@@ -85,9 +85,10 @@ Draft PRs are ignored until the author marks them ready.
 1. Closed, merged or draft: `not-evaluated`.
 2. An author with write access, a listed or vouched author, an author with enough merged PRs, or the `intake/override` label: `exempt`. It skips the rules and the queue and uses no slot.
 3. Any rule failed: `needs-work`, listing every failing reason.
-4. Any rule is `approve-ci`: `approve-ci`.
-5. Any rule is pending or unknown: `checking`, with reasons. An unknown never blames the contributor.
-6. Otherwise every rule passed or only warned: `eligible`, with warnings attached. The queue then decides between `waiting` and `ready`.
+4. Any rule is `maintainer-review` (a protected path was changed): `maintainer-review`. The contributor cannot fix it, so it is not `needs-work`. It waits for a maintainer's decision, takes no slot and is not in the review queue. It comes after `needs-work` because a failure the contributor can fix comes first, and before `approve-ci` because there is no point approving CI for a PR that needs a maintainer's decision anyway.
+5. Any rule is `approve-ci`: `approve-ci`.
+6. Any rule is pending or unknown: `checking`, with reasons. An unknown never blames the contributor.
+7. Otherwise every rule passed or only warned: `eligible`, with warnings attached. The queue then decides between `waiting` and `ready`.
 
 `observe` and `enforce` never change the decision, only what is posted.
 
@@ -100,10 +101,10 @@ Draft PRs are ignored until the author marks them ready.
 | Rule | Passes when | Default |
 | --- | --- | --- |
 | Accepted issue | The PR closes at least one issue, and **every** issue it closes is open and carries the `accepted` label | On |
-| Size | Changed files and lines are within limits | On |
-| Protected paths | No CI or other protected files are touched | On |
-| Required checks | The named CI checks, from the expected CI app, pass on the latest commit | On |
-| Tests changed | Source changes come with test changes; test and ignored paths are configurable | Off |
+| Size | Changed files and lines are within limits; `size.ignore` paths (docs, lockfiles by default) are not counted | On |
+| Protected paths | No CI or other protected files are touched; if they are, the PR waits for a maintainer (`maintainer-review`) | On |
+| Required checks | The named CI checks, from the expected CI app, pass on the latest commit; a check with `when_paths` is required only if the PR touches those paths | On |
+| Tests changed | Source changes come with test changes; test, ignored and source paths are configurable (docs and config are ignored by default) | Off |
 | AI disclosure | The description has a line starting with the project's marker (default `AI use:`) followed by a real answer, not empty and not a placeholder such as `<...>` | Off |
 | Competing PR | No other open PR closes the same issue | Warn only |
 
@@ -117,7 +118,7 @@ Competing PRs only trigger a warning, because a hard block would let a careless 
 - Changes requested stop counting after a new commit or a re-requested review. The PR then returns to its old place.
 - A returning PR never pushes out a `ready` PR. If all slots are full it goes to the front of `waiting`.
 - If a project lowers `review_slots`, the latest `ready` PRs go back to `waiting`.
-- Exempt PRs use no slot and never appear in the queue.
+- Exempt PRs use no slot and never appear in the queue. PRs in `maintainer-review` are listed apart, use no slot and are not in the queue either.
 - Known gap: a `ready` PR that is abandoned keeps its slot until it leaves. `stale_after_days` (see "Later") will fix this.
 - The queue is a pure function: the current time is passed in, and the same input always gives the same output.
 
@@ -313,6 +314,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 15 | The backtest reads public repositories only, through one read-only client: GET, and GraphQL queries (mutations are refused); it never follows redirects, caches by ETag in `~/.cache/stackkora` (mode 0700, no token inside), waits for rate-limit resets and reports its cost | A backtest must be safe to run on anyone's public project with a read-only token | A wrong guess costs time, not data. GraphQL answers are reused for one hour | Accepted |
 | 16 | A backtest judges each PR as it stood just before it was merged or closed. Anything that cannot be proved for that moment is unknown with a reason: issue state and labels are replayed from events before the end, CI results that started after the end are dropped, a description or links edited after the end are unknown, and empty CI is unknown. The description became a fact (`body`) so it can be unknown. Bots, deleted authors and owners, members and collaborators are left out and counted by reason | Today's issue state, labels and CI are not what the maintainers saw. A guess would produce false alarms | Role labels reflect today, so a former contributor who is a member now is left out. Competing PRs are not rebuilt (it only warns). The vouched file is unknown for past dates. A PR whose base is not today's default branch is flagged, not judged on that rule | Accepted |
 | 17 | The backtest report leads with two numbers: merged PRs that would have been held (false alarms) and closed, unmerged PRs that would have been held (likely saved review time). "Held" means a rule failed; missing data is counted separately and never as a hold or a pass. `--limit N` means up to N of each kind. A PR whose base is not today's default branch, and a draft, are their own groups. The competing PR check is always off. Exempt PRs are broken down by reason, and `--no-exemptions` judges every non-excluded PR by the rules alone. Every report states the contract used, how to read it, and its limits | The tool must not flatter itself: false alarms are the cost a maintainer feels first | Percentages use PRs judged, so heavy exclusion or checking makes them describe few PRs | Accepted |
+| 18 | General settings instead of per-project tuning: `required_checks.when_paths`, `tests_changed.source_paths`, `size.ignore` (default docs and lockfiles), and a new status `maintainer-review` for protected paths, ordered after `needs-work` and before `approve-ci`. The backtest report flags repeated PRs (same author, same title) and says `--limit` means up to N merged plus N closed | The first fastify backtest showed rules that were right for the project but wrong in the tool: path-filtered CI left docs-only PRs waiting for a check that never runs, and a contributor was told to "fix" a protected file only a maintainer can decide on. Fixing the contract to hit a number would hide that | A PR that changes a protected path and fails another rule shows only `needs-work`; more settings to document | Accepted |
 
 ## GitHub assumptions to test
 

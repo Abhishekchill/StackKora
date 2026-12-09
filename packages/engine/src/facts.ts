@@ -19,6 +19,8 @@ export type LinkedIssue = {
   sameRepository: boolean;
 };
 
+export type FileChange = { path: string; additions: number; deletions: number };
+
 export type OtherPr = {
   number: number;
   state: 'open' | 'closed' | 'merged';
@@ -73,7 +75,11 @@ export type PullRequestFacts = {
   defaultBranch: string;
   /** The description; empty text when there is none. Unknown when it may have changed since the moment judged. */
   body: Fact<string>;
-  size: Fact<{ files: number; additions: number; deletions: number }>;
+  /**
+   * Totals, and the same per file. `changes` is complete when its length equals `files`;
+   * GitHub lists at most 3000 files, so a bigger PR has a shorter list.
+   */
+  size: Fact<{ files: number; additions: number; deletions: number; changes: readonly FileChange[] }>;
   changedFiles: Fact<readonly string[]>;
   linkedIssues: Fact<readonly LinkedIssue[]>;
   ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;

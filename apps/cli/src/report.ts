@@ -2,7 +2,7 @@ import { RULE_NAMES, type Contract } from '@stackkora/engine';
 import { EXCLUDE_REASONS } from '@stackkora/github';
 import type { Group, Judged, Kind, ReasonKey } from './classify.ts';
 
-const GROUPS: Group[] = ['eligible', 'needs-work', 'approve-ci', 'checking', 'exempt', 'other-base', 'draft', 'excluded'];
+const GROUPS: Group[] = ['eligible', 'needs-work', 'maintainer-review', 'approve-ci', 'checking', 'exempt', 'other-base', 'draft', 'excluded'];
 const MAX_LIST = 50;
 const MAX_REASONS = 8;
 
@@ -20,14 +20,18 @@ export function describeRules(contract: Contract, escape: (text: string, max?: n
   const lines: string[] = [];
   const line = (name: string, text: string | null) => lines.push(`- \`${name}\`: ${text === null ? 'off' : escape(text, 400)}`);
   line('accepted_issue', rules.accepted_issue && `every linked issue must be open and labelled "${rules.accepted_issue.label}"`);
-  line('size', rules.size && `at most ${rules.size.max_files} files and ${rules.size.max_lines} changed lines`);
-  line('protected_paths', rules.protected_paths && `no changes to ${rules.protected_paths.join(', ') || '(no paths listed)'}`);
+  line(
+    'size',
+    rules.size &&
+      `at most ${rules.size.max_files} files and ${rules.size.max_lines} changed lines (not counted: ${rules.size.ignore.join(', ') || 'nothing is left out'})`,
+  );
+  line('protected_paths', rules.protected_paths && `changes to ${rules.protected_paths.join(', ') || '(no paths listed)'} wait for a maintainer's decision`);
   line(
     'required_checks',
     rules.required_checks &&
-      `${rules.required_checks.checks.map((c) => `${c.name} (app ${c.app_id})`).join(', ') || 'none listed'}${rules.required_checks.allow_skipped ? '; skipped counts as passing' : ''}`,
+      `${rules.required_checks.checks.map((c) => `${c.name} (app ${c.app_id}${c.when_paths ? `, only when the PR changes ${c.when_paths.join(', ')}` : ''})`).join(', ') || 'none listed'}${rules.required_checks.when_paths ? `; all only when the PR changes ${rules.required_checks.when_paths.join(', ')}` : ''}${rules.required_checks.allow_skipped ? '; skipped counts as passing' : ''}`,
   );
-  line('tests_changed', rules.tests_changed && `code changes must come with test changes (test paths: ${rules.tests_changed.test_paths.join(', ')})`);
+  line('tests_changed', rules.tests_changed && `${rules.tests_changed.source_paths ? `only files matching ${rules.tests_changed.source_paths.join(', ')} need tests` : 'code changes must come with test changes'} (test paths: ${rules.tests_changed.test_paths.join(', ')})`);
   line('ai_disclosure', rules.ai_disclosure && `the description needs a line starting "${rules.ai_disclosure.marker}"`);
   line('competing_pr', rules.competing_pr && 'warn when another PR closes the same issue');
   const skips = [exempt.merged_prs !== null && `authors with ${exempt.merged_prs} or more merged PRs`, exempt.users.length > 0 && `listed users (${exempt.users.length})`, exempt.vouched_file !== null && `vouched file ${exempt.vouched_file}`].filter(Boolean);
@@ -46,7 +50,10 @@ export type KindSummary = {
   /** Checking because a fact was unknown. */
   missingData: number;
   held: Judged[];
+  /** Waiting for a maintainer's decision (a protected path). Not holds. */
+  review: Judged[];
   needsWorkReasons: CountedWithVerdict[];
+  reviewReasons: CountedWithVerdict[];
   checkingReasons: CountedWithVerdict[];
   exemptReasons: Counted[];
   excluded: Record<string, number>;
@@ -79,10 +86,12 @@ function summarizeKind(items: Judged[]): KindSummary {
   return {
     sampled: items.length,
     counts,
-    judged: counts['needs-work'] + counts['approve-ci'] + counts.checking + counts.eligible,
+    judged: counts['needs-work'] + counts['maintainer-review'] + counts['approve-ci'] + counts.checking + counts.eligible,
     missingData: items.filter((j) => j.missingData).length,
     held: items.filter((j) => j.group === 'needs-work'),
+    review: items.filter((j) => j.group === 'maintainer-review'),
     needsWorkReasons: tally(items, (j) => j.group === 'needs-work'),
+    reviewReasons: tally(items, (j) => j.group === 'maintainer-review'),
     checkingReasons: tally(items, (j) => j.group === 'checking'),
     exemptReasons: tally(items, (j) => j.group === 'exempt'),
     excluded,
@@ -91,6 +100,23 @@ function summarizeKind(items: Judged[]): KindSummary {
 
 export function summarize(items: Judged[]): Record<Kind, KindSummary> {
   return { merged: summarizeKind(items.filter((j) => j.kind === 'merged')), closed: summarizeKind(items.filter((j) => j.kind === 'closed')) };
+}
+
+const normalTitle = (title: string) => title.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Groups of two or more PRs from the same author with the same title (a re-sent PR counts every time it is sent). */
+export function repeatedPrs(items: Judged[]): Judged[][] {
+  const groups = new Map<string, Judged[]>();
+  for (const j of items) {
+    const title = normalTitle(j.title);
+    if (j.author === null || title === '') continue;
+    const key = `${j.author.toLowerCase()}\u0000${title}`;
+    groups.set(key, [...(groups.get(key) ?? []), j]);
+  }
+  return [...groups.values()]
+    .filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => a.number - b.number))
+    .sort((a, b) => b.length - a.length || (a[0]?.number ?? 0) - (b[0]?.number ?? 0));
 }
 
 export type ReportInput = {
@@ -123,6 +149,8 @@ export function renderReport(input: ReportInput): string {
   const { repo, items } = input;
   const s = summarize(items);
   const link = (n: number) => `[#${n}](https://github.com/${repo}/pull/${n})`;
+  const repeats = repeatedPrs(items);
+  const repeatSize = new Map(repeats.flatMap((g) => g.map((j) => [j.number, g.length] as const)));
   const out: string[] = [];
   const add = (...lines: string[]) => out.push(...lines);
 
@@ -130,7 +158,7 @@ export function renderReport(input: ReportInput): string {
   add(
     `Generated ${input.generatedAt.slice(0, 10)}. Window: PRs merged or closed since ${input.since}. ` +
       `Read ${input.sampled.merged.read} of ${input.sampled.merged.total} merged PRs and ${input.sampled.closed.read} of ${input.sampled.closed.total} closed without merging ` +
-      `(up to ${input.limitPerKind} of each, most recently updated first).`,
+      `(\`--limit ${input.limitPerKind}\` means up to ${input.limitPerKind} merged plus up to ${input.limitPerKind} closed PRs, most recently updated first).`,
     '',
   );
   if (input.oldWindow) {
@@ -151,11 +179,15 @@ export function renderReport(input: ReportInput): string {
   add(`- Closed, unmerged PRs that would have been held (likely saved review time): ${closed.judged === 0 ? 'no closed PRs were judged' : `**${pct(closed.held.length, closed.judged)}**`}`);
   add(`  - Could not be judged because data was missing: **${closed.missingData}**`);
   if (closed.judged > 0) add(`  - If every one of those had been held: up to **${closed.held.length + closed.missingData} of ${closed.judged}** judged`);
+  add(`- Waiting for a maintainer's decision (protected paths): merged **${merged.review.length}** of ${merged.judged} judged, closed **${closed.review.length}** of ${closed.judged} judged. These are not holds: the author cannot fix them, and a merged one is not a false alarm.`);
   add('', '"Held" means at least one rule failed. Missing data is never counted as a hold or a pass.', '');
 
   const reasonRows = (list: CountedWithVerdict[]) => list.slice(0, MAX_REASONS).map((r) => [String(r.count), `\`${r.rule}\``, cell(r.text)]);
   const heldList = (list: Judged[]) => {
-    const lines = list.slice(0, MAX_LIST).map((j) => `- ${link(j.number)} ${md(j.title, 100)}: ${j.reasons.map((r) => md(r, 300)).join(' ')}`);
+    const lines = list.slice(0, MAX_LIST).map((j) => {
+      const again = repeatSize.get(j.number);
+      return `- ${link(j.number)} ${md(j.title, 100)}${again ? ` (one of ${again} PRs with the same author and title)` : ''}: ${j.reasons.map((r) => md(r, 300)).join(' ')}`;
+    });
     if (list.length > MAX_LIST) lines.push(`- and ${list.length - MAX_LIST} more`);
     return lines;
   };
@@ -167,6 +199,16 @@ export function renderReport(input: ReportInput): string {
   if (closed.held.length === 0) add('None.', '');
   else add('Most common reasons:', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(closed.needsWorkReasons)), '', ...heldList(closed.held), '');
 
+  add('### PRs that would have waited for maintainer review', '');
+  const review = [...merged.review.map((j) => ({ j, kind: 'merged' })), ...closed.review.map((j) => ({ j, kind: 'closed' }))];
+  if (review.length === 0) add('None.', '');
+  else {
+    add(...table(['PRs', 'Rule', 'Reason'], reasonRows(tally(items, (j) => j.group === 'maintainer-review'))), '');
+    add(...review.slice(0, MAX_LIST).map(({ j, kind }) => `- ${link(j.number)} (${kind}) ${md(j.title, 100)}`));
+    if (review.length > MAX_LIST) add(`- and ${review.length - MAX_LIST} more`);
+    add('');
+  }
+
   add('## What happened to every PR', '');
   add(...table(['Group', 'Merged', 'Closed'], GROUPS.map((g) => [g, String(merged.counts[g]), String(closed.counts[g])])), '');
   add('### Left out before judging', '', ...table(['Reason', 'Merged', 'Closed'], EXCLUDE_REASONS.map((r) => [r, String(merged.excluded[r] ?? 0), String(closed.excluded[r] ?? 0)])), '');
@@ -174,6 +216,13 @@ export function renderReport(input: ReportInput): string {
   add('### Exempt (skipped the rules)', '');
   add(...(exempt.length === 0 ? ['None.'] : table(['PRs', 'Reason'], exempt.map((r) => [String(r.count), cell(r.text)]))), '');
   add(`### Different base branch: ${merged.counts['other-base'] + closed.counts['other-base']} PRs`, '', 'These did not target today\'s default branch, so they are not judged (the default may have been renamed since).', '');
+
+  add('### Repeated PRs', '');
+  if (repeats.length === 0) add('No PR was sent more than once (same author, same title).', '');
+  else {
+    add('The same author sent the same title more than once. Each PR is counted on its own above, so one person re-sending a PR counts several times.', '');
+    add(...table(['PRs', 'Title', 'Which'], repeats.slice(0, MAX_LIST).map((g) => [`${g.length} PRs`, cell(g[0]?.title ?? ''), g.map((j) => link(j.number)).join(', ')])), '');
+  }
 
   add('## Why PRs were checking', '');
   const checking = tally(items, (j) => j.group === 'checking');
@@ -187,6 +236,7 @@ export function renderReport(input: ReportInput): string {
   add(
     '- Each PR is judged as it stood just before it was merged or closed, using facts rebuilt for that moment.',
     '- **Held** means a rule failed. For a merged PR that is a false alarm. For a PR closed without merging it is probably review time saved.',
+    '- **Maintainer-review** means a protected path was changed: the author cannot fix that, so it is not a hold.',
     '- **Approve-ci** and **checking** are not holds. Checking means something was unknown or pending.',
     '- **Exempt** PRs skipped the rules. **Left out** PRs were never judged.',
     '',

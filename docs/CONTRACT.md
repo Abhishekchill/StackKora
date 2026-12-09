@@ -75,16 +75,37 @@ of settings. An empty value such as `size:` is an error, not "off".
 | Rule | Default | Settings |
 | --- | --- | --- |
 | `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters) |
-| `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000 |
-| `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off` |
-| `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app). `allow_skipped` (`false`). A plain list is shorthand for `{ checks: [...] }` |
-| `tests_changed` | off | `test_paths` and `ignore_paths`, lists of patterns |
+| `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000. `ignore`: paths not counted (default below) |
+| `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off`. A match does not fail the PR: it gives `maintainer-review` (see below) |
+| `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app). `allow_skipped` (`false`). `when_paths`: the checks are required only if the PR changes at least one of these paths (default: always). A check can have its own `when_paths`, which wins. A plain list is shorthand for `{ checks: [...] }` |
+| `tests_changed` | off | `test_paths`, `ignore_paths` and `source_paths`, lists of patterns |
 | `ai_disclosure` | off | `marker` (`AI use:`) |
 | `competing_pr` | `warn` | `warn` or `off`. It never blocks |
 
 `tests_changed` defaults when on:
 - `test_paths`: `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`, `**/test/**`, `**/tests/**`, `**/__tests__/**`
-- `ignore_paths`: `**/*.md`, `docs/**` (changes to these do not count as source changes)
+- `ignore_paths`: `**/*.md`, `docs/**`, dotfiles and dot-folders (`**/.*`, `**/.*/**`), `**/*.json`, `**/*.yml`, `**/*.yaml`, `**/*.toml`, `**/*.lock`, `**/LICENSE*` (changes to these do not count as source changes)
+- `source_paths`: not set. When set, only files matching it need tests. A test file or an ignored file is never source, whatever `source_paths` says.
+
+`size.ignore` defaults: `docs/**`, `**/*.md`, `**/*.lock`, `**/package-lock.json`,
+`**/npm-shrinkwrap.json`, `**/pnpm-lock.yaml`, `**/go.sum`. Set `ignore: []` to
+count everything.
+
+### Required checks that depend on paths (`when_paths`)
+
+Many projects run CI only for some paths (a workflow with `paths:` filters).
+A docs-only PR then has no such check, and waiting for it would wait forever.
+With `when_paths`, a PR that changes none of those paths does not need the check,
+and the rule passes with "No required check applies to the files this PR changes."
+If the list of changed files cannot be read, the result is "unknown", never a pass.
+
+### Protected paths and `maintainer-review`
+
+A contributor cannot fix a protected change by editing it: only a maintainer can
+decide on it. So a PR that touches a protected path is not `needs-work`. It gets the
+status `maintainer-review`, is listed separately, takes no queue slot and is not in
+the review queue. If another rule also fails, `needs-work` wins, because the
+contributor can act on that.
 
 ### What counts as a changed line (`size`)
 
@@ -94,14 +115,16 @@ of settings. An empty value such as `size:` is an error, not "off".
   PR. A modified line is one deletion plus one addition, so it counts twice.
 - A renamed file with no edits counts as one file and no lines. A binary file
   counts as one file and no lines.
-- Nothing is excluded: lockfiles and generated files count.
+- Files matching `size.ignore` are not counted, for files or lines, and the reason
+  says how many were left out. Generated files outside that list still count. If
+  GitHub does not give every file's numbers, the result is "unknown", never a guess.
 - The rule passes when files are **at or under** `max_files` and lines are **at
   or under** `max_lines`. If GitHub cannot report the numbers, the result is
   "unknown", never a pass.
 
 ### Path patterns
 
-Used by `protected_paths`, `tests_changed` and the checks on `vouched_file`.
+Used by `protected_paths`, `tests_changed`, `size.ignore`, `required_checks.when_paths` and the checks on `vouched_file`.
 Only these are special:
 
 - `*` matches any characters inside one folder or file name.

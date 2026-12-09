@@ -18,11 +18,14 @@ export const OVERRIDE_LABEL = 'intake/override';
  * - exempt: skips the rules and the queue, and uses no slot (write access, the exempt
  *   list, merged PRs, the vouched file, or the override label).
  * - needs-work: at least one rule failed; the author has something to fix.
+ * - maintainer-review: nothing to fix, but a maintainer has to decide (a protected path is changed).
+ *   It comes after needs-work, and before approve-ci and checking: nobody should be asked to approve a
+ *   CI run on a workflow change before a maintainer has looked at it.
  * - approve-ci: GitHub is holding CI until a maintainer approves it.
  * - checking: something is unfinished or unknown. Not the contributor's fault.
  * - eligible: every rule passed or only warned. The queue decides what happens next.
  */
-export type Status = 'not-evaluated' | 'exempt' | 'needs-work' | 'approve-ci' | 'checking' | 'eligible';
+export type Status = 'not-evaluated' | 'exempt' | 'needs-work' | 'maintainer-review' | 'approve-ci' | 'checking' | 'eligible';
 
 export type Decision = {
   status: Status;
@@ -102,7 +105,7 @@ function runRules(contract: Contract, facts: PullRequestFacts): RuleResult[] {
 
 /**
  * Turns rule results into one status. Order: any fail is needs-work; otherwise any
- * approve-ci; otherwise any pending or unknown is checking; otherwise eligible.
+ * maintainer-review; otherwise any approve-ci; otherwise any pending or unknown is checking; otherwise eligible.
  * An unknown can never produce needs-work.
  */
 export function decide(results: RuleResult[]): Decision {
@@ -111,6 +114,9 @@ export function decide(results: RuleResult[]): Decision {
 
   if (results.some((r) => r.verdict === 'fail')) {
     return { status: 'needs-work', reasons: reasonsOf('fail'), warnings, results };
+  }
+  if (results.some((r) => r.verdict === 'maintainer-review')) {
+    return { status: 'maintainer-review', reasons: reasonsOf('maintainer-review'), warnings, results };
   }
   if (results.some((r) => r.verdict === 'approve-ci')) {
     return { status: 'approve-ci', reasons: reasonsOf('approve-ci'), warnings, results };

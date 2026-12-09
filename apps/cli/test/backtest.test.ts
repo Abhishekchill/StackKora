@@ -27,7 +27,7 @@ const CONTRACT = 'version: 1\nrules:\n  accepted_issue:\n    label: bug\n  requi
 const raw = (number: number, over: Partial<RawPr> = {}): RawPr => ({
   number, title: `PR ${number}`, body: '', mergedAt: END, closedAt: END, isDraft: false, lastEditedAt: null, baseRefName: 'main', headRefOid: 'a'.repeat(40),
   additions: 3, deletions: 1, changedFiles: 1, authorAssociation: 'NONE', author: { login: `user-${number}`, __typename: 'User' },
-  files: { nodes: [{ path: 'src/a.ts' }], pageInfo: { hasNextPage: false, endCursor: null } },
+  files: { nodes: [{ path: 'src/a.ts', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } },
   closingIssuesReferences: { totalCount: 0, nodes: [] },
   ...over,
 });

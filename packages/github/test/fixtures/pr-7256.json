@@ -19,13 +19,19 @@
   "files": {
     "nodes": [
       {
-        "path": "lib/schemas.js"
+        "path": "lib/schemas.js",
+        "additions": 2,
+        "deletions": 2
       },
       {
-        "path": "lib/validation.js"
+        "path": "lib/validation.js",
+        "additions": 2,
+        "deletions": 2
       },
       {
-        "path": "test/schema-feature.test.js"
+        "path": "test/schema-feature.test.js",
+        "additions": 46,
+        "deletions": 0
       }
     ],
     "pageInfo": {

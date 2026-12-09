@@ -4,7 +4,7 @@ import { checkRequiredChecks } from '../src/rules/requiredChecks.ts';
 import { makeFacts } from './helpers.ts';
 
 const ACTIONS = 15368;
-const need = (...names: string[]) => names.map((name) => ({ name, app_id: ACTIONS }));
+const need = (...names: string[]) => names.map((name) => ({ name, app_id: ACTIONS, when_paths: null as string[] | null }));
 
 let nextId = 1;
 const run = (name: string, conclusion: CheckRun['conclusion'], extra: Partial<CheckRun> = {}): CheckRun => ({
@@ -28,7 +28,7 @@ const check = (
   checkRuns: CheckRun[],
   workflowRuns: WorkflowRun[] = [],
   allow_skipped = false,
-) => checkRequiredChecks({ checks, allow_skipped }, makeFacts({ ci: known({ checkRuns, workflowRuns }) }));
+) => checkRequiredChecks({ checks, allow_skipped, when_paths: null }, makeFacts({ ci: known({ checkRuns, workflowRuns }) }));
 
 describe('pass', () => {
   test('when every required check succeeded on the latest commit', () => {
@@ -75,7 +75,7 @@ describe('matching', () => {
     expect(outcome.verdict).toBe('pending');
   });
   test('another CI app is matched by its app id', () => {
-    const required = [{ name: 'build', app_id: 1234 }];
+    const required = [{ name: 'build', app_id: 1234, when_paths: null }];
     expect(check(required, [run('build', 'success', { appId: 1234 })]).verdict).toBe('pass');
     expect(check(required, [run('build', 'success')]).verdict).toBe('pending');
   });
@@ -213,10 +213,67 @@ describe('skipped checks', () => {
 
 test('unreadable CI is unknown, never a pass', () => {
   expect(
-    checkRequiredChecks({ checks: need('test'), allow_skipped: false }, makeFacts({ ci: unknownFact('Could not read the CI results.') })),
+    checkRequiredChecks({ checks: need('test'), allow_skipped: false, when_paths: null }, makeFacts({ ci: unknownFact('Could not read the CI results.') })),
   ).toEqual({
     rule: 'required_checks',
     verdict: 'unknown',
     reason: 'Could not read the CI results.',
+  });
+});
+
+describe('when_paths: a check is required only when the PR touches those paths', () => {
+  const unit = { name: 'test-unit', app_id: ACTIONS, when_paths: ['lib/**', 'test/**'] as string[] | null };
+  const title = { name: 'title', app_id: ACTIONS, when_paths: null as string[] | null };
+  const go = (checks: (typeof unit)[], files: ReturnType<typeof known<string[]>> | ReturnType<typeof unknownFact>, ci = known({ checkRuns: [] as CheckRun[], workflowRuns: [] as WorkflowRun[] }), rule: string[] | null = null) =>
+    checkRequiredChecks({ checks, allow_skipped: false, when_paths: rule }, makeFacts({ changedFiles: files as never, ci }));
+
+  test('a docs-only PR does not need the path-filtered check, and needs no CI facts at all', () => {
+    expect(go([unit], known(['docs/a.md']), unknownFact('CI expired.'))).toEqual({
+      rule: 'required_checks',
+      verdict: 'pass',
+      reason: 'No required check applies to the files this PR changes.',
+    });
+  });
+
+  test('a PR that touches the paths needs the check (missing means pending, as before)', () => {
+    const outcome = go([unit], known(['lib/route.js']));
+    expect(outcome.verdict).toBe('pending');
+    expect(outcome.reason).toContain('"test-unit"');
+  });
+
+  test('only the applicable checks are required; a passing set passes and names only them', () => {
+    const outcome = go([unit, title], known(['docs/a.md']), known({ checkRuns: [run('title', 'success')], workflowRuns: [] }));
+    expect(outcome).toEqual({ rule: 'required_checks', verdict: 'pass', reason: 'All required checks passed: "title".' });
+  });
+
+  test('a failing applicable check still fails', () => {
+    expect(go([unit], known(['test/a.js']), known({ checkRuns: [run('test-unit', 'failure')], workflowRuns: [] })).verdict).toBe('fail');
+  });
+
+  test('the rule-level when_paths applies to checks that set none; a check\'s own list wins', () => {
+    expect(go([title], known(['docs/a.md']), known({ checkRuns: [], workflowRuns: [] }), ['lib/**']).verdict).toBe('pass');
+    expect(go([title], known(['lib/a.js']), known({ checkRuns: [], workflowRuns: [] }), ['lib/**']).verdict).toBe('pending');
+    const own = { ...unit, when_paths: ['docs/**'] as string[] | null };
+    expect(go([own], known(['docs/a.md']), known({ checkRuns: [], workflowRuns: [] }), ['lib/**']).verdict).toBe('pending');
+  });
+
+  test('"**" makes a check required for every PR that changes anything', () => {
+    const always = { ...unit, when_paths: ['**'] as string[] | null };
+    expect(go([always], known(['x']), known({ checkRuns: [], workflowRuns: [] })).verdict).toBe('pending');
+  });
+
+  test('an unknown file list is unknown (we cannot tell whether the check applies), only if paths are used', () => {
+    const files = unknownFact('Could not read the changed files.');
+    expect(go([unit], files)).toEqual({ rule: 'required_checks', verdict: 'unknown', reason: 'Could not read the changed files.' });
+    expect(go([title], files, known({ checkRuns: [run('title', 'success')], workflowRuns: [] })).verdict).toBe('pass');
+  });
+
+  test('a PR with no changed files needs no path-filtered check', () => {
+    expect(go([unit], known([])).verdict).toBe('pass');
+  });
+
+  test('a held fork PR is approve-ci only for checks that apply', () => {
+    expect(go([unit], known(['docs/a.md']), known({ checkRuns: [], workflowRuns: [held()] })).verdict).toBe('pass');
+    expect(go([unit], known(['lib/a.js']), known({ checkRuns: [], workflowRuns: [held()] })).verdict).toBe('approve-ci');
   });
 });

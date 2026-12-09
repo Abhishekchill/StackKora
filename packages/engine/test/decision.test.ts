@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { evaluate, decide, OVERRIDE_LABEL, type Decision } from '../src/decision.ts';
 import { known, unknownFact, type PullRequestFacts } from '../src/facts.ts';
 import { RULE_NAMES, result, type RuleResult, type Verdict } from '../src/result.ts';
-import { contractOf, goodFacts, makeFacts } from './helpers.ts';
+import { contractOf, goodFacts, makeFacts, sized } from './helpers.ts';
 
 const SKIPS = 'so this pull request skips the rules and the queue.';
 const fine = (overrides: Partial<PullRequestFacts> = {}, contract = contractOf()) => evaluate(contract, goodFacts(overrides));
@@ -36,7 +36,7 @@ describe('1. closed, merged and draft pull requests are not evaluated', () => {
 });
 
 describe('2. exempt authors skip the rules and the queue', () => {
-  const failing = { size: known({ files: 999, additions: 99999, deletions: 0 }), linkedIssues: known([]) };
+  const failing = { size: sized(999, 99999, 0), linkedIssues: known([]) };
 
   test('write access exempts', () => {
     expect(fine({ ...failing, authorHasWriteAccess: known(true) })).toEqual({
@@ -195,7 +195,7 @@ describe('2. exempt authors skip the rules and the queue', () => {
 describe('3 to 6. the rules decide the status', () => {
   const needsTest = contractOf({ rules: { required_checks: ['test'] } });
   const noIssue = { linkedIssues: known([]) };
-  const bigSize = { size: known({ files: 99, additions: 1, deletions: 0 }) };
+  const bigSize = { size: sized(99, 1, 0) };
 
   test('3. any fail is needs-work, listing every failing reason in rule order', () => {
     const decision = fine({ ...noIssue, ...bigSize });
@@ -208,10 +208,48 @@ describe('3 to 6. the rules decide the status', () => {
   });
 
   test('3. a fail wins over approve-ci, pending and unknown, which are not listed', () => {
-    const decision = fine({ ...bigSize, size: unknownFact('unknown size'), changedFiles: known(['.github/workflows/x.yml']) }, needsTest);
+    const decision = fine({ ...noIssue, size: unknownFact('unknown size') }, needsTest);
     expect(decision.status).toBe('needs-work');
     expect(decision.reasons).toHaveLength(1);
-    expect(decision.reasons[0]).toContain('protected file');
+    expect(decision.reasons[0]).toContain('does not close any issue');
+  });
+
+  describe('3b. maintainer-review: a protected path is for a maintainer to decide', () => {
+    const workflow = { changedFiles: known(['.github/workflows/x.yml']) };
+    const held = { name: 'ci', headSha: 'sha-new', status: 'completed', conclusion: 'action_required' } as const;
+
+    test('a protected file alone is maintainer-review, not needs-work, with the reason', () => {
+      const decision = fine(workflow);
+      expect(decision.status).toBe('maintainer-review');
+      expect(decision.reasons).toEqual([expect.stringContaining('waits for maintainer review')]);
+    });
+
+    test('a failing rule comes first: the author fixes that, and maintainer-review is not listed yet', () => {
+      const decision = fine({ ...workflow, ...noIssue });
+      expect(decision.status).toBe('needs-work');
+      expect(decision.reasons).toHaveLength(1);
+    });
+
+    test('it comes before approve-ci: nobody is asked to approve a run on a workflow change unseen', () => {
+      const decision = fine({ ...workflow, ci: known({ checkRuns: [], workflowRuns: [held] }) }, needsTest);
+      expect(decision.status).toBe('maintainer-review');
+    });
+
+    test('it comes before checking: a pending or unknown fact does not hide it', () => {
+      expect(fine({ ...workflow, size: unknownFact('Size unknown.') }).status).toBe('maintainer-review');
+    });
+
+    test('but an unknown file list is checking, as the rule could not decide', () => {
+      expect(fine({ changedFiles: unknownFact('Could not read the changed files.') }).status).toBe('checking');
+    });
+
+    test('it is not exempt-proof: an exempt author skips it like every rule', () => {
+      expect(fine({ ...workflow, authorHasWriteAccess: known(true) }).status).toBe('exempt');
+    });
+
+    test('warnings are attached', () => {
+      expect(fine({ ...workflow, otherPrs: known([{ number: 12, state: 'open', closes: [1] }]) }).warnings).toHaveLength(1);
+    });
   });
 
   test('4. otherwise approve-ci, even when something else is unknown', () => {

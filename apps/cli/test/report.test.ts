@@ -4,7 +4,7 @@ import { describeRules, md, renderReport, summarize, type ReportInput } from '..
 import { contractOf } from './helpers.ts';
 
 let counter = 0;
-const item = (kind: Kind, group: Group, extra: Partial<Judged> = {}): Judged => ({ kind, number: ++counter, title: `PR ${counter}`, group, reasons: [], keys: [], missingData: false, ...extra });
+const item = (kind: Kind, group: Group, extra: Partial<Judged> = {}): Judged => ({ kind, number: ++counter, title: `PR ${counter}`, author: `user-${counter}`, group, reasons: [], keys: [], missingData: false, ...extra });
 const fail = (text = 'The PR does not close any issue.', rule = 'accepted_issue') => ({ reasons: [text], keys: [{ rule, verdict: 'fail', text }] });
 
 const base = (items: Judged[], extra: Partial<ReportInput> = {}): ReportInput => ({
@@ -76,6 +76,53 @@ describe('the report', () => {
   it('says how long it waited for rate limits, only if it did', () => {
     expect(renderReport(base([], { usage: { requests: 1, notModified: 0, cacheHits: 0, waitedMs: 5000 } }))).toContain('Waited 5 seconds');
     expect(renderReport(base([]))).not.toContain('Waited');
+  });
+
+  it('states what --limit means', () => {
+    expect(renderReport(base([]))).toContain('`--limit 100` means up to 100 merged plus up to 100 closed PRs');
+  });
+
+  it('shows PRs waiting for a maintainer apart from the holds, and does not count them as holds', () => {
+    const key = { rule: 'protected_paths', verdict: 'maintainer-review', text: 'This PR changes a protected file: "…". A maintainer has to decide on it.' };
+    const items = [item('merged', 'maintainer-review', { number: 77, title: 'Fix links', reasons: ['A maintainer has to decide on it.'], keys: [key] }), item('merged', 'maintainer-review', { keys: [key] }), item('merged', 'eligible'), item('closed', 'maintainer-review', { keys: [key] }), item('closed', 'needs-work', fail())];
+    const report = renderReport(base(items));
+    expect(report).toContain('Merged PRs that would have been held (false alarms): **0 of 3 judged (0.0%)**');
+    expect(report).toContain("Waiting for a maintainer's decision (protected paths): merged **2** of 3 judged, closed **1** of 2 judged");
+    expect(report).toContain('### PRs that would have waited for maintainer review');
+    expect(report).toContain('[#77](https://github.com/fastify/fastify/pull/77)');
+    expect(report).toMatch(/\| 3 \|[^\n]*protected file/);
+    expect(report).toMatch(/\| maintainer-review \| 2 \| 1 \|/);
+  });
+
+  it('flags repeated PRs: the same author with the same title, ignoring capitals and spacing', () => {
+    const a = item('closed', 'needs-work', { author: 'sam', title: 'Add  guide', ...fail() });
+    const b = item('closed', 'needs-work', { author: 'sam', title: 'add guide', ...fail() });
+    const c = item('merged', 'eligible', { author: 'sam', title: 'ADD GUIDE' });
+    const other = item('closed', 'needs-work', { author: 'kim', title: 'add guide', ...fail() });
+    const report = renderReport(base([a, b, c, other]));
+    expect(report).toContain('## Repeated PRs');
+    expect(report).toContain(`[#${a.number}](https://github.com/fastify/fastify/pull/${a.number}), [#${b.number}]`);
+    expect(report).toContain('3 PRs');
+    expect(report).toContain('(one of 3 PRs with the same author and title)');
+    const held = report.split('\n').find((l) => l.startsWith(`- [#${other.number}]`)) ?? '';
+    expect(held).not.toContain('same author and title');
+  });
+
+  it('treats author names without regard to capitals, and lists the biggest group first', () => {
+    const x1 = item('closed', 'needs-work', { author: 'Sam', title: 'one', ...fail() });
+    const x2 = item('closed', 'needs-work', { author: 'sam', title: 'one', ...fail() });
+    const y = [1, 2, 3].map(() => item('closed', 'needs-work', { author: 'kim', title: 'two', ...fail() }));
+    const report = renderReport(base([x1, x2, ...y]));
+    const section = report.slice(report.indexOf('## Repeated PRs'));
+    expect(section).toContain(`[#${x1.number}]`);
+    expect(section.indexOf(`[#${y[0]?.number}]`)).toBeLessThan(section.indexOf(`[#${x1.number}]`));
+  });
+
+  it('says so when nothing is repeated, and never repeats a PR with no author', () => {
+    expect(renderReport(base([item('merged', 'eligible')]))).toContain('No PR was sent more than once');
+    const x = item('merged', 'excluded', { author: null, title: '' });
+    const y = item('merged', 'excluded', { author: null, title: '' });
+    expect(renderReport(base([x, y]))).toContain('No PR was sent more than once');
   });
 
   it('says plainly when nothing was judged', () => {
@@ -192,5 +239,26 @@ describe('describeRules', () => {
     expect(text).toContain('run');
     expect(text).toContain('15368');
     expect(text).toMatch(/ai_disclosure[^\n]*off/);
+  });
+
+  it('shows the path settings: size.ignore, required_checks.when_paths, tests_changed.source_paths, and that protected paths wait for a maintainer', () => {
+    const text = describeRules(
+      contractOf({
+        size: { ignore: ['vendor/**'] },
+        protected_paths: ['.github/**'],
+        required_checks: { checks: [{ name: 'run', app_id: 15368, when_paths: ['own/**'] }], when_paths: ['lib/**', 'test/**'] },
+        tests_changed: { source_paths: ['lib/**'] },
+      }),
+      (t) => t,
+    ).join('\n');
+    expect(text).toContain('not counted: vendor/**');
+    expect(text).toContain('only when the PR changes lib/**, test/**');
+    expect(text).toContain('run (app 15368, only when the PR changes own/**)');
+    expect(text).toContain('only files matching lib/** need tests');
+    expect(text).toContain('wait for a maintainer');
+  });
+
+  it('says plainly when size ignores nothing', () => {
+    expect(describeRules(contractOf({ size: { ignore: [] } })).join('\n')).toContain('nothing is left out');
   });
 });

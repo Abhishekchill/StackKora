@@ -115,7 +115,7 @@ describe('size and encoding', () => {
     expect(errors('version: 1\u0007\n')[0]).toMatch(/^line 1: /);
   });
   test('tabs and line breaks are not control characters here', () => {
-    expect(ok('version: 1\nrules:\n  size: { max_files: 3,\tmax_lines: 4 }\n').rules.size).toEqual({ max_files: 3, max_lines: 4 });
+    expect(ok('version: 1\nrules:\n  size: { max_files: 3,\tmax_lines: 4 }\n').rules.size).toEqual({ max_files: 3, max_lines: 4, ignore: ['docs/**', '**/*.md', '**/*.lock', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/go.sum'] });
   });
 });
 

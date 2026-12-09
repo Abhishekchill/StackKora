@@ -1,0 +1,44 @@
+# Second run: the first contract (contract.yml) plus ONLY the new general settings (when_paths here;
+# size.ignore uses its new default). Not an official fastify file.
+version: 1
+mode: observe
+rules:
+  accepted_issue: off          # no triage label; only about a third of outside PRs link an issue
+  size:
+    max_files: 20              # about twice the 90th percentile of merged PRs (11 files, 207 lines)
+    max_lines: 400
+  protected_paths:
+    - ".github/workflows/**"
+  required_checks:             # CI is path-filtered: this one runs on code PRs only
+    checks:
+      - { name: "test-unit (24, ubuntu-latest)", app_id: 15368 }
+    # NEW. ci.yml has `pull_request: paths-ignore: [docs/**, "*.md"]`, so the workflow runs when a PR
+    # changes any file outside those. when_paths cannot say "not these", so it lists every other
+    # top-level entry of the repository (read from the default branch).
+    when_paths:
+      - ".github/**"
+      - ".borp.yaml"
+      - ".editorconfig"
+      - ".gitattributes"
+      - ".gitignore"
+      - ".gitpod.yml"
+      - ".markdownlint-cli2.yaml"
+      - ".npmignore"
+      - ".npmrc"
+      - ".prettierignore"
+      - "LICENSE"
+      - "build/**"
+      - "eslint.config.js"
+      - "examples/**"
+      - "fastify.d.ts"
+      - "fastify.js"
+      - "integration/**"
+      - "lib/**"
+      - "package.json"
+      - "scripts/**"
+      - "test/**"
+      - "types/**"
+  tests_changed:
+    ignore_paths: ["**/*.md", "docs/**", ".github/**", "package.json"]
+  ai_disclosure: off
+  competing_pr: off

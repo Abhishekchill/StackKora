@@ -85,11 +85,22 @@ const DEFAULT_TEST_PATHS = [
   '**/__tests__/**',
 ] as const;
 
+// Documentation, markdown and lockfiles do not make a PR big.
+const DEFAULT_SIZE_IGNORE = ['docs/**', '**/*.md', '**/*.lock', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/go.sum'] as const;
+
+// Documentation, dotfiles and config are not source code, so they need no tests.
+const DEFAULT_TESTS_IGNORE = [
+  '**/*.md', 'docs/**', '**/.*', '**/.*/**', '**/*.json', '**/*.yml', '**/*.yaml', '**/*.toml', '**/*.lock', '**/LICENSE*',
+] as const;
+
+const whenPaths = () =>
+  patterns('must be a list of path patterns.').min(1, { error: 'needs at least one pattern.' }).nullable().default(null);
+
 const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.');
 
 const checkShape = z.strictObject(
-  { name: checkName, app_id: whole(1, 2_147_483_647).default(GITHUB_ACTIONS_APP_ID) },
-  { error: 'must be a check name, or "name" with an "app_id".' },
+  { name: checkName, app_id: whole(1, 2_147_483_647).default(GITHUB_ACTIONS_APP_ID), when_paths: whenPaths() },
+  { error: 'must be a check name, or "name" with an "app_id" and optional "when_paths".' },
 );
 
 const requiredCheck = z.preprocess(
@@ -119,7 +130,14 @@ const contractSchema = z.strictObject({
   rules: z
     .strictObject({
       accepted_issue: rule(settings({ label: text(50, 'must be a label name of 1 to 50 characters.').default('accepted') }), {}),
-      size: rule(settings({ max_files: whole(1, 100_000).default(20), max_lines: whole(1, 100_000).default(600) }), {}),
+      size: rule(
+        settings({
+          max_files: whole(1, 100_000).default(20),
+          max_lines: whole(1, 100_000).default(600),
+          ignore: patterns('must be a list of path patterns.').default(fresh(DEFAULT_SIZE_IGNORE)),
+        }),
+        {},
+      ),
       protected_paths: rule(patterns('must be "off" or a list of path patterns.'), ['.github/workflows/**']),
       // A plain list is shorthand for { checks: [...] }.
       required_checks: rule(
@@ -130,6 +148,7 @@ const contractSchema = z.strictObject({
               .max(30, { error: 'at most 30 checks.' })
               .default(fresh([])),
             allow_skipped: z.boolean({ error: 'must be true or false.' }).default(false),
+            when_paths: whenPaths(),
           },
           { error: 'must be "off", a list of checks, or settings with "checks" and "allow_skipped".' },
         ),
@@ -141,7 +160,8 @@ const contractSchema = z.strictObject({
           test_paths: patterns('must be a list of path patterns.')
             .min(1, { error: 'needs at least one pattern.' })
             .default(fresh(DEFAULT_TEST_PATHS)),
-          ignore_paths: patterns('must be a list of path patterns.').default(fresh(['**/*.md', 'docs/**'])),
+          ignore_paths: patterns('must be a list of path patterns.').default(fresh(DEFAULT_TESTS_IGNORE)),
+          source_paths: patterns('must be a list of path patterns.').min(1, { error: 'needs at least one pattern.' }).nullable().default(null),
         }),
         null,
       ),

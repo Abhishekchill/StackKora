@@ -19,7 +19,9 @@
   "files": {
     "nodes": [
       {
-        "path": "docs/Guides/Serverless.md"
+        "path": "docs/Guides/Serverless.md",
+        "additions": 34,
+        "deletions": 2
       }
     ],
     "pageInfo": {

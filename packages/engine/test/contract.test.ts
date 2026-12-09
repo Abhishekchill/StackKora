@@ -13,6 +13,8 @@ function errors(input: unknown) {
   return result.errors;
 }
 
+const SIZE_IGNORE = ['docs/**', '**/*.md', '**/*.lock', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/go.sum'];
+
 describe('defaults', () => {
   test('the smallest contract gets the documented defaults', () => {
     expect(ok({ version: 1 })).toEqual({
@@ -22,9 +24,9 @@ describe('defaults', () => {
       exempt: { merged_prs: null, users: [], vouched_file: null },
       rules: {
         accepted_issue: { label: 'accepted' },
-        size: { max_files: 20, max_lines: 600 },
+        size: { max_files: 20, max_lines: 600, ignore: SIZE_IGNORE },
         protected_paths: ['.github/workflows/**'],
-        required_checks: { checks: [], allow_skipped: false },
+        required_checks: { checks: [], allow_skipped: false, when_paths: null },
         tests_changed: null,
         ai_disclosure: null,
         competing_pr: 'warn',
@@ -40,7 +42,7 @@ describe('defaults', () => {
       exempt: { merged_prs: 2, users: ['trusted-dev'], vouched_file: '.github/VOUCHED.td' },
       rules: {
         accepted_issue: { label: 'accepted' },
-        size: { max_files: 20, max_lines: 600 },
+        size: { max_files: 20, max_lines: 600, ignore: SIZE_IGNORE },
         protected_paths: ['.github/workflows/**'],
         required_checks: ['test', 'lint'],
         tests_changed: 'off',
@@ -56,9 +58,9 @@ describe('defaults', () => {
 test('the parsed contract has real types, not unknown', () => {
   const { rules } = ok({ version: 1 });
   const size: { max_files: number; max_lines: number } | null = rules.size;
-  const checks: { checks: { name: string; app_id: number }[]; allow_skipped: boolean } | null = rules.required_checks;
+  const checks: { checks: { name: string; app_id: number }[]; allow_skipped: boolean; when_paths: string[] | null } | null = rules.required_checks;
   expect(size).not.toBeNull();
-  expect(checks).toEqual({ checks: [], allow_skipped: false });
+  expect(checks).toEqual({ checks: [], allow_skipped: false, when_paths: null });
 });
 
 describe('top level', () => {
@@ -142,7 +144,7 @@ describe('rule switches', () => {
   test.each(['on', true])('%j turns an optional rule on with its defaults', (value) => {
     const { rules } = ok({ version: 1, rules: { tests_changed: value, ai_disclosure: value, size: value, accepted_issue: value } });
     expect(rules.ai_disclosure).toEqual({ marker: 'AI use:' });
-    expect(rules.size).toEqual({ max_files: 20, max_lines: 600 });
+    expect(rules.size).toEqual({ max_files: 20, max_lines: 600, ignore: SIZE_IGNORE });
     expect(rules.accepted_issue).toEqual({ label: 'accepted' });
     expect(rules.tests_changed?.test_paths).toContain('**/*.test.*');
   });
@@ -175,7 +177,7 @@ describe('accepted_issue', () => {
 
 describe('size', () => {
   test('limits can be set separately', () => {
-    expect(ok({ version: 1, rules: { size: { max_files: 3 } } }).rules.size).toEqual({ max_files: 3, max_lines: 600 });
+    expect(ok({ version: 1, rules: { size: { max_files: 3 } } }).rules.size).toEqual({ max_files: 3, max_lines: 600, ignore: SIZE_IGNORE });
   });
   test.each([0, -1, 100001, 1.5, '20'])('max_files %j is rejected', (max_files) => {
     expect(errors({ version: 1, rules: { size: { max_files } } })).toEqual([
@@ -231,21 +233,22 @@ describe('required_checks', () => {
   const checks = (required_checks: unknown) => ok({ version: 1, rules: { required_checks } }).rules.required_checks;
 
   test('a plain list is shorthand, and a plain name means a GitHub Actions check', () => {
-    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368 }], allow_skipped: false });
+    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368, when_paths: null }], allow_skipped: false, when_paths: null });
   });
   test('another CI app is named by its ID', () => {
-    expect(checks([{ name: 'build', app_id: 1234 }])?.checks).toEqual([{ name: 'build', app_id: 1234 }]);
+    expect(checks([{ name: 'build', app_id: 1234 }])?.checks).toEqual([{ name: 'build', app_id: 1234, when_paths: null }]);
   });
   test('the full form can allow skipped checks', () => {
     expect(checks({ checks: ['test'], allow_skipped: true })).toEqual({
-      checks: [{ name: 'test', app_id: 15368 }],
+      checks: [{ name: 'test', app_id: 15368, when_paths: null }],
       allow_skipped: true,
+      when_paths: null,
     });
   });
   test('allow_skipped alone is allowed, and is off by default', () => {
-    expect(checks({ allow_skipped: true })).toEqual({ checks: [], allow_skipped: true });
+    expect(checks({ allow_skipped: true })).toEqual({ checks: [], allow_skipped: true, when_paths: null });
     expect(checks({ checks: ['test'] })?.allow_skipped).toBe(false);
-    expect(checks('on')).toEqual({ checks: [], allow_skipped: false });
+    expect(checks('on')).toEqual({ checks: [], allow_skipped: false, when_paths: null });
   });
   test.each(['yes', 1, null, 'true'])('allow_skipped %j is rejected', (allow_skipped) => {
     expect(errors({ version: 1, rules: { required_checks: { allow_skipped } } })).toEqual([
@@ -281,12 +284,12 @@ describe('tests_changed', () => {
       '**/*.test.*', '**/*.spec.*', '**/*_test.*', '**/test_*.py', '**/test/**', '**/tests/**', '**/__tests__/**',
     ]);
   });
-  test('documentation is ignored by default', () => {
-    expect(ok({ version: 1, rules: { tests_changed: 'on' } }).rules.tests_changed?.ignore_paths).toEqual(['**/*.md', 'docs/**']);
+  test('documentation is ignored by default (the full default list is tested in newSettings)', () => {
+    expect(ok({ version: 1, rules: { tests_changed: 'on' } }).rules.tests_changed?.ignore_paths.slice(0, 2)).toEqual(['**/*.md', 'docs/**']);
   });
   test('both lists can be replaced', () => {
     const rule = ok({ version: 1, rules: { tests_changed: { test_paths: ['spec/**'], ignore_paths: [] } } }).rules.tests_changed;
-    expect(rule).toEqual({ test_paths: ['spec/**'], ignore_paths: [] });
+    expect(rule).toEqual({ test_paths: ['spec/**'], ignore_paths: [], source_paths: null });
   });
   test('an empty list of test paths could never pass, so it is rejected', () => {
     expect(errors({ version: 1, rules: { tests_changed: { test_paths: [] } } })).toEqual([

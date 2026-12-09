@@ -19,10 +19,14 @@
   "files": {
     "nodes": [
       {
-        "path": "lib/pluginUtils.js"
+        "path": "lib/pluginUtils.js",
+        "additions": 7,
+        "deletions": 6
       },
       {
-        "path": "test/plugin.test.js"
+        "path": "test/plugin.test.js",
+        "additions": 55,
+        "deletions": 0
       }
     ],
     "pageInfo": {

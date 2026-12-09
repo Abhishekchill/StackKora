@@ -19,16 +19,24 @@
   "files": {
     "nodes": [
       {
-        "path": "test/types/schema.test-d.ts"
+        "path": "test/types/schema.test-d.ts",
+        "additions": 4,
+        "deletions": 0
       },
       {
-        "path": "types/instance.d.ts"
+        "path": "types/instance.d.ts",
+        "additions": 2,
+        "deletions": 2
       },
       {
-        "path": "types/route.d.ts"
+        "path": "types/route.d.ts",
+        "additions": 2,
+        "deletions": 2
       },
       {
-        "path": "types/schema.d.ts"
+        "path": "types/schema.d.ts",
+        "additions": 2,
+        "deletions": 0
       }
     ],
     "pageInfo": {

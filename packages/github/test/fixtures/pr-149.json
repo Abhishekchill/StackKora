@@ -16,10 +16,14 @@
   "files": {
     "nodes": [
       {
-        "path": "fastify.js"
+        "path": "fastify.js",
+        "additions": 13,
+        "deletions": 9
       },
       {
-        "path": "test/route-prefix.test.js"
+        "path": "test/route-prefix.test.js",
+        "additions": 31,
+        "deletions": 0
       }
     ],
     "pageInfo": {

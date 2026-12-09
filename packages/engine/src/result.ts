@@ -6,11 +6,12 @@ import type { Fact } from './facts.ts';
  * - pass: the rule is met.
  * - warn: not met, but only worth a warning (the competing-PR rule).
  * - fail: not met; the author has something to fix.
+ * - maintainer-review: not for the author to fix; a maintainer has to decide (protected paths).
  * - unknown: a needed fact is missing. Never a pass.
  * - pending: CI is still running or unreadable. Never a pass.
  * - approve-ci: GitHub is holding CI until a maintainer approves it.
  */
-export type Verdict = 'pass' | 'warn' | 'fail' | 'unknown' | 'pending' | 'approve-ci';
+export type Verdict = 'pass' | 'warn' | 'fail' | 'maintainer-review' | 'unknown' | 'pending' | 'approve-ci';
 
 export type RuleName = keyof Contract['rules'];
 

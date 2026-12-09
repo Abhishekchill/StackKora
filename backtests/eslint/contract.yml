@@ -1,0 +1,14 @@
+# Written from eslint/eslint's CONTRIBUTING.md and its label list only. Not an official ESLint file.
+# CONTRIBUTING.md only points to website pages, so every rule it does not state is off or default.
+version: 1
+mode: observe
+rules:
+  accepted_issue:             # label "accepted": "There is consensus among the team that this change meets the ..."
+    label: accepted
+  size: off                   # CONTRIBUTING.md states no size norm
+  protected_paths:
+    - ".github/workflows/**"  # default: CI files need a maintainer
+  required_checks: off        # CONTRIBUTING.md names no check
+  tests_changed: off          # not stated in CONTRIBUTING.md
+  ai_disclosure: off          # an AI policy exists, but CONTRIBUTING.md gives no marker line to look for
+  competing_pr: off

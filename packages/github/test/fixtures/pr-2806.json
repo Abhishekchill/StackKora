@@ -19,7 +19,9 @@
   "files": {
     "nodes": [
       {
-        "path": "docs/Ecosystem.md"
+        "path": "docs/Ecosystem.md",
+        "additions": 1,
+        "deletions": 0
       }
     ],
     "pageInfo": {

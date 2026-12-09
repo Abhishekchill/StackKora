@@ -19,7 +19,9 @@
   "files": {
     "nodes": [
       {
-        "path": "package.json"
+        "path": "package.json",
+        "additions": 1,
+        "deletions": 1
       }
     ],
     "pageInfo": {

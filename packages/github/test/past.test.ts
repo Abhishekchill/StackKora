@@ -52,7 +52,7 @@ const pr = (overrides: Partial<RawPr> = {}): RawPr => ({
   changedFiles: 2,
   authorAssociation: 'NONE',
   author: { login: 'user-1', __typename: 'User' },
-  files: { nodes: [{ path: 'src/a.ts' }, { path: 'src/a.test.ts' }], pageInfo: { hasNextPage: false, endCursor: null } },
+  files: { nodes: [{ path: 'src/a.ts', additions: 1, deletions: 0 }, { path: 'src/a.test.ts', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } },
   closingIssuesReferences: { totalCount: 0, nodes: [] },
   ...overrides,
 });
@@ -117,7 +117,7 @@ describe('the moment judged', () => {
 
   it('sizes by files, additions and deletions, and has no labels or write access', () => {
     const { facts } = buildFacts(pr(), ctx());
-    expect(facts.size).toEqual({ known: true, value: { files: 2, additions: 30, deletions: 5 } });
+    expect(facts.size).toEqual({ known: true, value: { files: 2, additions: 30, deletions: 5, changes: [{ path: 'src/a.ts', additions: 1, deletions: 0 }, { path: 'src/a.test.ts', additions: 1, deletions: 0 }] } });
     expect(facts.labels).toEqual([]);
     expect(facts.authorHasWriteAccess).toEqual({ known: true, value: false });
   });
@@ -212,8 +212,8 @@ describe('linked issues as they were', () => {
 
 describe('changed files', () => {
   it('uses the extra pages when the first page was full', () => {
-    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a' }, { path: 'b' }], pageInfo: { hasNextPage: true, endCursor: 'c' } } });
-    expect(buildFacts(raw, ctx(), { moreFiles: ['c'] }).facts.changedFiles).toEqual({ known: true, value: ['a', 'b', 'c'] });
+    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a', additions: 1, deletions: 0 }, { path: 'b', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: true, endCursor: 'c' } } });
+    expect(buildFacts(raw, ctx(), { moreFiles: [{ path: 'c', additions: 1, deletions: 0 }] }).facts.changedFiles).toEqual({ known: true, value: ['a', 'b', 'c'] });
   });
 
   it('is unknown beyond GitHub\'s limit of 3000 files', () => {
@@ -222,8 +222,58 @@ describe('changed files', () => {
   });
 
   it('is unknown when pages are missing', () => {
-    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a' }], pageInfo: { hasNextPage: true, endCursor: 'c' } } });
+    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: true, endCursor: 'c' } } });
     expect(buildFacts(raw, ctx()).facts.changedFiles.known).toBe(false);
+  });
+});
+
+describe('per-file sizes, and which paths need reading', () => {
+  it('keeps the size of every file, for the size rule\'s ignore list', () => {
+    const raw = pr({ changedFiles: 2, files: { nodes: [{ path: 'a.ts', additions: 5, deletions: 1 }, { path: 'yarn.lock', additions: 900, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } });
+    const size = buildFacts(raw, ctx()).facts.size;
+    expect(size.known && size.value.changes).toEqual([{ path: 'a.ts', additions: 5, deletions: 1 }, { path: 'yarn.lock', additions: 900, deletions: 0 }]);
+  });
+
+  const allOff = { accepted_issue: 'off', ai_disclosure: 'off', size: 'off', protected_paths: 'off', tests_changed: 'off', required_checks: 'off', competing_pr: 'off' };
+  it('reads the file list when only protected_paths needs it', () => {
+    expect(buildFacts(pr(), ctx(contractOf({ ...allOff, protected_paths: ['.github/**'] }))).facts.changedFiles.known).toBe(true);
+    expect(buildFacts(pr(), ctx(contractOf(allOff))).facts.changedFiles.known).toBe(false);
+  });
+
+  it('reads the file list when only required_checks.when_paths needs it', () => {
+    const rc = (when: unknown) => contractOf({ ...allOff, required_checks: [{ name: 't', app_id: 15368, ...(when ? { when_paths: when } : {}) }] });
+    expect(buildFacts(pr(), ctx(rc(['lib/**']))).facts.changedFiles.known).toBe(true);
+    expect(buildFacts(pr(), ctx(rc(null))).facts.changedFiles.known).toBe(false);
+  });
+
+  it('reads the file list when only size.ignore needs it', () => {
+    const only = contractOf({ protected_paths: 'off' });
+    expect(buildFacts(pr(), ctx(only)).facts.changedFiles.known).toBe(true);
+    expect(buildFacts(pr(), ctx(contractOf({ protected_paths: 'off', size: { ignore: [] } }))).facts.changedFiles.known).toBe(false);
+  });
+
+  const filtered = contractOf({ required_checks: [{ name: 'test-unit', app_id: 15368, when_paths: ['lib/**'] }], protected_paths: 'off' });
+  const docsOnly = pr({ changedFiles: 1, files: { nodes: [{ path: 'docs/a.md', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } });
+  const code = pr({ changedFiles: 1, files: { nodes: [{ path: 'lib/a.js', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } });
+
+  it('does not read CI for a PR that touches none of a check\'s when_paths (CI is known to be empty)', async () => {
+    const { client, calls } = fake(() => ({}));
+    const result = await rebuildPr(client, docsOnly, ctx(filtered));
+    expect(calls).toHaveLength(0);
+    expect(result.kind === 'rebuilt' && result.facts.ci).toEqual({ known: true, value: { checkRuns: [], workflowRuns: [] } });
+  });
+
+  it('reads CI for a PR that does touch them', async () => {
+    const { client, calls } = fake((call) => (call.arg.includes('/check-runs') ? { total_count: 0, check_runs: [] } : { total_count: 0, workflow_runs: [] }));
+    await rebuildPr(client, code, ctx(filtered));
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reads the later file pages first, so it can tell which checks apply', async () => {
+    const raw = pr({ changedFiles: 2, files: { nodes: [{ path: 'docs/a.md', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } });
+    const { client, calls } = fake((call) => (call.kind === 'graphql' ? { repository: { pullRequest: { files: { nodes: [{ path: 'lib/b.js', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } } } } : call.arg.includes('/check-runs') ? { total_count: 0, check_runs: [] } : { total_count: 0, workflow_runs: [] }));
+    await rebuildPr(client, raw, ctx(filtered));
+    expect(calls.map((c) => c.kind)).toEqual(['graphql', 'get', 'get']);
   });
 });
 
@@ -376,8 +426,8 @@ describe('rebuildPr (what it asks GitHub for)', () => {
   });
 
   it('reads the rest of a long file list, by cursor', async () => {
-    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a' }, { path: 'b' }], pageInfo: { hasNextPage: true, endCursor: 'cur1' } } });
-    const { client, calls } = fake(() => ({ repository: { pullRequest: { files: { nodes: [{ path: 'c' }], pageInfo: { hasNextPage: false, endCursor: null } } } } }));
+    const raw = pr({ changedFiles: 3, files: { nodes: [{ path: 'a', additions: 1, deletions: 0 }, { path: 'b', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: true, endCursor: 'cur1' } } });
+    const { client, calls } = fake(() => ({ repository: { pullRequest: { files: { nodes: [{ path: 'c', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } } } }));
     const result = await rebuildPr(client, raw, ctx(contractOf({ protected_paths: ['.github/**'] })));
     expect(calls[0]?.vars).toEqual({ owner: 'fastify', repo: 'fastify', number: 10, after: 'cur1' });
     expect(result.kind === 'rebuilt' && result.facts.changedFiles).toEqual({ known: true, value: ['a', 'b', 'c'] });

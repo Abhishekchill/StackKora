@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { classify, template } from '../src/classify.ts';
 import { contractOf, rebuilt } from './helpers.ts';
 
-const contract = contractOf({ competing_pr: 'off' });
+const contract = contractOf({ competing_pr: 'off', protected_paths: 'off' });
 
 describe('template: reasons that differ only in details count together', () => {
   it('replaces quoted text, issue numbers and other numbers', () => {
@@ -57,6 +57,18 @@ describe('which group a PR lands in', () => {
   it('is exempt by the exempt list', () => {
     const j = classify('merged', rebuilt(), contractOf({ competing_pr: 'off' }, { users: ['user-1'] }));
     expect(j.keys[0]?.text).toBe('The author is on the exempt list, so this pull request skips the rules and the queue.');
+  });
+
+  it('is maintainer-review (not a hold) when a protected file is changed', () => {
+    const j = classify('merged', rebuilt({ changedFiles: known(['.github/workflows/ci.yml']) }), contractOf({ competing_pr: 'off', accepted_issue: 'off' }));
+    expect(j.group).toBe('maintainer-review');
+    expect(j.keys).toEqual([{ rule: 'protected_paths', verdict: 'maintainer-review', text: expect.stringContaining('waits for maintainer review') }]);
+    expect(j.missingData).toBe(false);
+  });
+
+  it('keeps the author, for spotting repeated PRs', () => {
+    expect(classify('merged', rebuilt(), contract).author).toBe('user-1');
+    expect(classify('merged', { kind: 'excluded', number: 3, reason: 'bot' }, contract).author).toBeNull();
   });
 
   it('is approve-ci when GitHub held the CI', () => {

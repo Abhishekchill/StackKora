@@ -2,6 +2,17 @@ import { parseContract, type Contract } from '../src/contract.ts';
 import { known, type PullRequestFacts } from '../src/facts.ts';
 
 /** Facts for an ordinary, harmless PR. Tests override only what they are about. */
+/** A size fact with a made-up per-file list that adds up to the totals. */
+export function sized(files: number, additions: number, deletions: number) {
+  const length = Number.isInteger(files) && files >= 0 && files < 100_000 ? files : 0;
+  const changes = Array.from({ length }, (_, i) => ({
+    path: `src/f${i}.ts`,
+    additions: i === 0 ? additions : 0,
+    deletions: i === 0 ? deletions : 0,
+  }));
+  return known({ files, additions, deletions, changes });
+}
+
 export function makeFacts(overrides: Partial<PullRequestFacts> = {}): PullRequestFacts {
   return {
     number: 7,
@@ -16,7 +27,7 @@ export function makeFacts(overrides: Partial<PullRequestFacts> = {}): PullReques
     baseBranch: 'main',
     defaultBranch: 'main',
     body: known(''),
-    size: known({ files: 1, additions: 1, deletions: 0 }),
+    size: sized(1, 1, 0),
     changedFiles: known(['src/a.ts']),
     linkedIssues: known([]),
     ci: known({ checkRuns: [], workflowRuns: [] }),

@@ -8,9 +8,18 @@ export type Kind = 'merged' | 'closed';
  * - draft: not evaluated by the engine.
  * - other-base: the PR did not target today's default branch, so it is not judged.
  * - exempt, needs-work, approve-ci, checking, eligible: the engine's statuses.
- * "Held" in the report means needs-work.
+ * "Held" in the report means needs-work. Maintainer-review (a protected path) is not a hold: the author cannot fix it.
  */
-export type Group = 'excluded' | 'draft' | 'other-base' | 'exempt' | 'needs-work' | 'approve-ci' | 'checking' | 'eligible';
+export type Group =
+  | 'excluded'
+  | 'draft'
+  | 'other-base'
+  | 'exempt'
+  | 'needs-work'
+  | 'maintainer-review'
+  | 'approve-ci'
+  | 'checking'
+  | 'eligible';
 
 /** One reason, reduced to its kind so that similar reasons can be counted together. */
 export type ReasonKey = { rule: string; verdict: string; text: string };
@@ -19,6 +28,8 @@ export type Judged = {
   kind: Kind;
   number: number;
   title: string;
+  /** The author's login, or null when the PR was left out before judging. Used to spot repeated PRs. */
+  author: string | null;
   group: Group;
   excludedFor?: ExcludeReason;
   /** The engine's reasons, in full (they may quote text an outsider wrote). */
@@ -34,6 +45,7 @@ export const template = (reason: string): string =>
 
 const ofStatus: Record<string, string[]> = {
   'needs-work': ['fail'],
+  'maintainer-review': ['maintainer-review'],
   'approve-ci': ['approve-ci'],
   checking: ['pending', 'unknown'],
 };
@@ -53,9 +65,9 @@ function keysOf(decision: Decision): ReasonKey[] {
 
 export function classify(kind: Kind, item: Rebuilt, contract: Contract): Judged {
   if (item.kind === 'excluded') {
-    return { kind, number: item.number, title: '', group: 'excluded', excludedFor: item.reason, reasons: [], keys: [], missingData: false };
+    return { kind, number: item.number, title: '', author: null, group: 'excluded', excludedFor: item.reason, reasons: [], keys: [], missingData: false };
   }
-  const base = { kind, number: item.number, title: item.title, reasons: [] as string[], keys: [] as ReasonKey[], missingData: false };
+  const base = { kind, number: item.number, title: item.title, author: item.facts.author.login, reasons: [] as string[], keys: [] as ReasonKey[], missingData: false };
   if (item.facts.draft) return { ...base, group: 'draft' };
   if (!item.baseIsDefault) return { ...base, group: 'other-base' };
 

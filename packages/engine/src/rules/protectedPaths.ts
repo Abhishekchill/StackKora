@@ -10,12 +10,11 @@ export function checkProtectedPaths(patterns: Settings<'protected_paths'>, facts
     const hits = files.filter((file) => matchesAny(patterns, file));
     if (hits.length === 0) return result('protected_paths', 'pass', 'No protected files are changed.');
 
-    const what = hits.length === 1 ? 'a protected file' : `${hits.length} protected files`;
-    const remove = hits.length === 1 ? 'this change' : 'these changes';
+    const many = hits.length > 1;
     return result(
       'protected_paths',
-      'fail',
-      `This PR changes ${what}: ${quoteSome(hits)}. Protected files are changed by maintainers only. Remove ${remove} from the PR, or ask a maintainer.`,
+      'maintainer-review',
+      `This PR changes ${many ? `${hits.length} protected files` : 'a protected file'}: ${quoteSome(hits)}. A maintainer has to decide on ${many ? 'them' : 'it'}, so it waits for maintainer review. If you did not mean to change ${many ? 'them' : 'it'}, remove ${many ? 'them' : 'it'} from the PR.`,
     );
   });
 }

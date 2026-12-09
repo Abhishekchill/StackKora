@@ -1,4 +1,4 @@
-import { known, unknownFact, type CheckRun, type Contract, type Fact, type LinkedIssue, type PullRequestFacts, type WorkflowRun } from '@stackkora/engine';
+import { applicableChecks, known, unknownFact, usesWhenPaths, type CheckRun, type Contract, type Fact, type LinkedIssue, type PullRequestFacts, type WorkflowRun } from '@stackkora/engine';
 import type { Client } from './client.ts';
 
 /** What the backtest needs from the client. */
@@ -13,6 +13,7 @@ export type RawIssue = {
   repository: { nameWithOwner: string };
   timelineItems: { totalCount: number; nodes: RawEvent[] };
 };
+export type RawFile = { path: string; additions: number; deletions: number };
 export type RawPr = {
   number: number;
   title: string;
@@ -28,7 +29,7 @@ export type RawPr = {
   changedFiles: number;
   authorAssociation: string;
   author: { login: string; __typename: string } | null;
-  files: { nodes: { path: string }[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+  files: { nodes: RawFile[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
   closingIssuesReferences: { totalCount: number; nodes: RawIssue[] };
 };
 export type RawCheckRun = { id: number; name: string; head_sha: string; status: string; conclusion: string | null; started_at: string | null; completed_at: string | null; app: { id: number } | null };
@@ -74,7 +75,7 @@ export function tallyExclusions(list: readonly Rebuilt[]) {
 export type Context = { owner: string; repo: string; defaultBranch: string; contract: Contract };
 export type Extras = {
   ci?: RawCi | { unknown: string };
-  moreFiles?: string[];
+  moreFiles?: RawFile[];
   mergedBefore?: number;
 };
 
@@ -82,8 +83,23 @@ const ms = (iso: string) => Date.parse(iso);
 const MAX_FILES = 3000;
 const NO_CI = 'GitHub returned no CI results for the final commit. Either no CI ran, or GitHub no longer keeps results this old, and the two cannot be told apart.';
 
-const needsFiles = (c: Contract) => c.rules.protected_paths !== null || c.rules.tests_changed !== null;
-const needsCi = (c: Contract) => c.rules.required_checks !== null && c.rules.required_checks.checks.length > 0;
+const needsFiles = (c: Contract) =>
+  c.rules.protected_paths !== null ||
+  c.rules.tests_changed !== null ||
+  (c.rules.size !== null && c.rules.size.ignore.length > 0) ||
+  (c.rules.required_checks !== null && usesWhenPaths(c.rules.required_checks));
+
+/** All the PR's files with their sizes, if GitHub gave every one of them. */
+function allFiles(raw: RawPr, extras: Extras): RawFile[] | null {
+  const files = [...raw.files.nodes, ...(extras.moreFiles ?? [])];
+  return raw.changedFiles <= MAX_FILES && files.length >= raw.changedFiles ? files : null;
+}
+
+/** Whether CI results are needed: some required check applies to this PR's files. */
+function needsCi(c: Contract, files: RawFile[] | null): boolean {
+  const rc = c.rules.required_checks;
+  return rc !== null && applicableChecks(rc, files && files.map((f) => f.path)).length > 0;
+}
 
 /** State and labels of an issue just before `t`, by replaying its events. The merge's own close is at `t`, so it is not replayed. */
 function issueAt(issue: RawIssue, t: number, repoFull: string): Fact<LinkedIssue> {
@@ -161,14 +177,14 @@ export function buildFacts(raw: RawPr, ctx: Context, extras: Extras = {}) {
   if (!needsFiles(contract)) changedFiles = unknownFact('Not read: no rule in the contract uses the list of changed files.');
   else if (raw.changedFiles > MAX_FILES) changedFiles = unknownFact(`GitHub lists at most ${MAX_FILES} changed files, and this pull request changed ${raw.changedFiles}.`);
   else {
-    const paths = [...raw.files.nodes.map((n) => n.path), ...(extras.moreFiles ?? [])];
-    changedFiles = paths.length < raw.changedFiles ? unknownFact('The full list of changed files could not be read.') : known(paths);
+    const files = allFiles(raw, extras);
+    changedFiles = files === null ? unknownFact('The full list of changed files could not be read.') : known(files.map((f) => f.path));
   }
 
   let ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;
-  // An empty list of required checks still runs the rule (it passes), so its fact must be known.
-  if (contract.rules.required_checks !== null && !needsCi(contract)) ci = known({ checkRuns: [], workflowRuns: [] });
-  else if (!needsCi(contract)) ci = unknownFact('Not read: the contract has no required checks.');
+  // A rule with no applicable check passes without CI, so its fact is a known empty set.
+  if (contract.rules.required_checks === null) ci = unknownFact('Not read: the contract has no required checks.');
+  else if (!needsCi(contract, allFiles(raw, extras))) ci = known({ checkRuns: [], workflowRuns: [] });
   else if (!extras.ci) ci = unknownFact('The CI results could not be read.');
   else ci = 'unknown' in extras.ci ? unknownFact(extras.ci.unknown) : ciAt(extras.ci, t);
 
@@ -187,7 +203,7 @@ export function buildFacts(raw: RawPr, ctx: Context, extras: Extras = {}) {
     baseBranch: raw.baseRefName,
     defaultBranch: ctx.defaultBranch,
     body: editedAfter ? unknownFact(EDITED) : known(raw.body ?? ''),
-    size: known({ files: raw.changedFiles, additions: raw.additions, deletions: raw.deletions }),
+    size: known({ files: raw.changedFiles, additions: raw.additions, deletions: raw.deletions, changes: [...raw.files.nodes, ...(extras.moreFiles ?? [])].map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })) }),
     changedFiles,
     linkedIssues,
     ci,
@@ -208,7 +224,7 @@ const checkNames = (owner: string, repo: string) => {
 const PR_FIELDS = `
   number title body mergedAt closedAt isDraft lastEditedAt baseRefName headRefOid additions deletions changedFiles authorAssociation
   author { login __typename }
-  files(first: 100) { nodes { path } pageInfo { hasNextPage endCursor } }
+  files(first: 100) { nodes { path additions deletions } pageInfo { hasNextPage endCursor } }
   closingIssuesReferences(first: 10) { totalCount nodes { number createdAt repository { nameWithOwner }
     timelineItems(first: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { totalCount nodes {
       __typename
@@ -268,16 +284,16 @@ async function readCi(client: Reader, ctx: Context, sha: string): Promise<RawCi 
   return { checkRuns, workflowRuns: runs.workflow_runs };
 }
 
-async function readMoreFiles(client: Reader, ctx: Context, raw: RawPr): Promise<string[]> {
-  const more: string[] = [];
+async function readMoreFiles(client: Reader, ctx: Context, raw: RawPr): Promise<RawFile[]> {
+  const more: RawFile[] = [];
   let { hasNextPage, endCursor } = raw.files.pageInfo;
   while (hasNextPage && endCursor && more.length + raw.files.nodes.length < MAX_FILES) {
     const { data } = await client.graphql(
-      `query($owner: String!, $repo: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { files(first: 100, after: $after) { nodes { path } pageInfo { hasNextPage endCursor } } } } }`,
+      `query($owner: String!, $repo: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { files(first: 100, after: $after) { nodes { path additions deletions } pageInfo { hasNextPage endCursor } } } } }`,
       { owner: ctx.owner, repo: ctx.repo, number: raw.number, after: endCursor },
     );
     const files = (data['repository'] as { pullRequest: { files: RawPr['files'] } }).pullRequest.files;
-    more.push(...files.nodes.map((n) => n.path));
+    more.push(...files.nodes);
     ({ hasNextPage, endCursor } = files.pageInfo);
   }
   return more;
@@ -289,8 +305,8 @@ export async function rebuildPr(client: Reader, raw: RawPr, ctx: Context): Promi
   if (reason) return { kind: 'excluded', number: raw.number, reason };
 
   const extras: Extras = {};
-  if (needsCi(ctx.contract)) extras.ci = await readCi(client, ctx, raw.headRefOid);
   if (needsFiles(ctx.contract) && raw.files.pageInfo.hasNextPage && raw.changedFiles <= MAX_FILES) extras.moreFiles = await readMoreFiles(client, ctx, raw);
+  if (needsCi(ctx.contract, allFiles(raw, extras))) extras.ci = await readCi(client, ctx, raw.headRefOid);
   if (ctx.contract.exempt.merged_prs !== null && raw.author && LOGIN.test(raw.author.login)) {
     const q = `repo:${ctx.owner}/${ctx.repo} is:pr is:merged author:${raw.author.login} merged:<${raw.mergedAt ?? raw.closedAt}`;
     const { data } = await client.graphql('query($q: String!) { search(query: $q, type: ISSUE, first: 1) { issueCount } }', { q });

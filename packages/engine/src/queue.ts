@@ -38,6 +38,8 @@ export type QueueResult = {
   ready: number[];
   /** Waiting PRs, in the order they will get a slot. */
   waiting: number[];
+  /** PRs waiting for a maintainer's decision about protected files. They use no slot. Ascending PR number. */
+  maintainerReview: number[];
 };
 
 const HOLDS_SLOT_WHILE_CHECKING: readonly Status[] = ['eligible', 'checking', 'approve-ci'];
@@ -51,7 +53,7 @@ const HOLDS_SLOT_WHILE_CHECKING: readonly Status[] = ['eligible', 'checking', 'a
  * - A PR that is already ready keeps its slot while it stays eligible, or while its
  *   checks or its review state are being worked out. A PR that comes back keeps its
  *   original time, so it waits near the front, but it never pushes out a ready PR.
- * - A PR that fails a rule, is closed, merged, a draft or exempt, or has changes
+ * - A PR that fails a rule, waits for maintainer review, is closed, merged, a draft or exempt, or has changes
  *   requested on its current commit, leaves and frees its slot. Changes requested
  *   stop counting after a new commit or a re-requested review.
  * - If there are fewer slots than PRs holding one, the latest are sent back to waiting.
@@ -125,6 +127,7 @@ export function queue(slots: number, entries: readonly QueueEntry[], now: number
     places,
     ready: work.filter((w) => kept.has(w.e.number) || promoted.has(w.e.number)).sort(earlier).map((w) => w.e.number),
     waiting: waiting.map((w) => w.e.number),
+    maintainerReview: work.filter((w) => w.e.status === 'maintainer-review').map((w) => w.e.number).sort((a, b) => a - b),
   };
 }
 
@@ -133,6 +136,9 @@ const READY = 'This pull request is ready for maintainer review.';
 function whyNot(w: { e: QueueEntry; blocked: boolean; reviewUnknown: boolean }): string {
   const { status } = w.e;
   if (status === 'exempt') return 'Exempt pull requests skip the queue.';
+  if (status === 'maintainer-review') {
+    return 'This pull request changes protected files, so it waits for a maintainer\'s decision. It is not in the review queue.';
+  }
   if (status === 'not-evaluated') return 'Closed, merged and draft pull requests are not queued.';
   if (w.blocked && status !== 'needs-work') {
     return 'Changes were requested. This pull request can return to the queue after a new commit or a new review request.';

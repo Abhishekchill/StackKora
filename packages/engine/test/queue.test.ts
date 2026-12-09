@@ -41,7 +41,7 @@ describe('slots and order', () => {
   });
 
   test('an empty list gives an empty queue', () => {
-    expect(queue(3, [], 1)).toEqual({ places: [], ready: [], waiting: [] });
+    expect(queue(3, [], 1)).toEqual({ places: [], ready: [], waiting: [], maintainerReview: [] });
   });
 
   test('does not change its input', () => {
@@ -223,5 +223,31 @@ describe('bad input is a mistake in our own code', () => {
   });
   test('the same PR twice', () => {
     expect(() => queue(1, [entry(1), entry(1)], 1)).toThrow('#1');
+  });
+});
+
+describe('maintainer-review is shown apart from the queue', () => {
+  test('it takes no slot and is listed separately, in PR number order', () => {
+    const result = queue(1, [entry(9, { status: 'maintainer-review' }), entry(3, { status: 'maintainer-review' }), entry(5)], 1000);
+    expect(result.ready).toEqual([5]);
+    expect(result.waiting).toEqual([]);
+    expect(result.maintainerReview).toEqual([3, 9]);
+    expect(stateOf(result, 3)).toMatchObject({ state: 'none', position: null, firstEligibleAt: null });
+    expect(stateOf(result, 3)?.reason).toBe('This pull request changes protected files, so it waits for a maintainer\'s decision. It is not in the review queue.');
+  });
+
+  test('a ready PR that starts touching protected files frees its slot', () => {
+    const result = queue(1, [entry(1, { status: 'maintainer-review', wasReady: true, firstEligibleAt: 10 }), entry(2, { firstEligibleAt: 20 })], 1000);
+    expect(result.ready).toEqual([2]);
+    expect(result.maintainerReview).toEqual([1]);
+  });
+
+  test('it keeps its original time, so it returns to its place when it becomes eligible again', () => {
+    const result = queue(1, [entry(1, { status: 'maintainer-review', firstEligibleAt: 10 }), entry(2, { firstEligibleAt: 20 })], 1000);
+    expect(stateOf(result, 1)?.firstEligibleAt).toBe(10);
+  });
+
+  test('no PR needs a maintainer: the list is empty', () => {
+    expect(queue(2, [entry(1)], 1000).maintainerReview).toEqual([]);
   });
 });

@@ -19,10 +19,14 @@
   "files": {
     "nodes": [
       {
-        "path": "lib/route.js"
+        "path": "lib/route.js",
+        "additions": 2,
+        "deletions": 1
       },
       {
-        "path": "test/route.test.js"
+        "path": "test/route.test.js",
+        "additions": 53,
+        "deletions": 0
       }
     ],
     "pageInfo": {

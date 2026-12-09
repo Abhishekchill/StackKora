@@ -19,7 +19,9 @@
   "files": {
     "nodes": [
       {
-        "path": "docs/Reference/Hooks.md"
+        "path": "docs/Reference/Hooks.md",
+        "additions": 19,
+        "deletions": 5
       }
     ],
     "pageInfo": {

@@ -19,13 +19,19 @@
   "files": {
     "nodes": [
       {
-        "path": "docs/Reference/Reply.md"
+        "path": "docs/Reference/Reply.md",
+        "additions": 7,
+        "deletions": 0
       },
       {
-        "path": "lib/reply.js"
+        "path": "lib/reply.js",
+        "additions": 23,
+        "deletions": 10
       },
       {
-        "path": "test/internals/reply-serialize.test.js"
+        "path": "test/internals/reply-serialize.test.js",
+        "additions": 107,
+        "deletions": 1
       }
     ],
     "pageInfo": {
