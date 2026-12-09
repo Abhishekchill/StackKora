@@ -416,6 +416,14 @@ describe('the private details file', () => {
     expect(text).toContain('The PR is too big.');
   });
 
+  it('treats a reason as hostile text: escaped and cut at 300 characters', () => {
+    const text = withDetails([item('merged', 'needs-work', fail(`Bad <script>@maintainer ${'x'.repeat(400)}`, 'size'))]);
+    expect(text).toContain('&lt;script&gt;&#64;maintainer');
+    expect(text).not.toContain('<script>');
+    expect(text).not.toContain('x'.repeat(301));
+    expect(text).toContain('…');
+  });
+
   it('lists closed held PRs separately from merged ones', () => {
     const text = withDetails([item('merged', 'needs-work', { number: 1, ...fail() }), item('closed', 'needs-work', { number: 2, ...fail() })]);
     const closedAt = text.indexOf('## Closed, unmerged PRs that would have been held');

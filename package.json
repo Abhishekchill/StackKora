@@ -12,6 +12,7 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "lint": "eslint .",
+    "mutate": "node scripts/mutate.ts",
     "stackkora": "node apps/cli/src/cli.ts"
   },
   "devDependencies": {

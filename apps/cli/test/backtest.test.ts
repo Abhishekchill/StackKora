@@ -5,7 +5,7 @@ import type { Client, RawPr } from '@stackkora/github';
 import { GitHubError } from '@stackkora/github';
 import { afterAll, describe, expect, it } from 'vitest';
 import { main } from '../src/index.ts';
-import { BACKTEST_USAGE, sixMonthsAgo, type Deps } from '../src/backtest.ts';
+import { BACKTEST_USAGE, realDeps, sixMonthsAgo, type Deps } from '../src/backtest.ts';
 
 const TOKEN = 'ghp_CANARYCANARYCANARYCANARYCANARY123456';
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -425,5 +425,11 @@ describe('groups in the report', () => {
     expect(report).toMatch(/\| other-base \| 1 \| 0 \|/);
     expect(report).toMatch(/\| draft \| 1 \| 0 \|/);
     expect(report).toContain('Different base branch: 1 PRs');
+  });
+});
+
+describe('realDeps.gitIgnores', () => {
+  it('answers null, not true, when git cannot tell (a path outside any repository)', () => {
+    expect(realDeps().gitIgnores(join(tmpdir(), 'not-in-a-repo', 'x.md'))).toBeNull();
   });
 });

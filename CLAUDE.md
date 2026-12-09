@@ -72,6 +72,12 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
 - `pnpm typecheck`
 - `pnpm test`
 - `pnpm lint`
+- `pnpm mutate` mutation check: breaks the code on purpose, one small change at a time, and the tests must fail
+  each time (`scripts/mutate.ts`, mutants in `scripts/mutants.ts`; `--only=<text>`, `--keep`). Exit 1 if a mutant
+  survives. **Mutation testing runs only in a temporary copy, never in the working tree** (a mutant once reached
+  a commit). Never apply a mutant by hand in the repo. The script ends by checking the working tree is untouched.
+  A test for code that could loop forever must run it in a child process with a timeout (a Vitest timeout cannot
+  stop a loop that blocks the thread; see `names.test.ts`). CI has `timeout-minutes: 10`; Vitest `testTimeout` is 10 s.
 - `pnpm stackkora validate <file>` checks a contract file (exit 0 valid, 1 invalid,
   2 could not run).
 - `pnpm stackkora doctor owner/repo --contract <file>` checks a contract against the 20 most recent PRs, labels and

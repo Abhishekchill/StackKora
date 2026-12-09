@@ -480,11 +480,13 @@ describe('versionedPattern', () => {
     ['go1.22.3', 'go*'],
     ['v2', 'v*'],
     ['Shard 12', 'Shard *'],
+    ['v1.xray', 'v*.xray'], // ".x" is a version only when no letter follows it
+    ['Test 1a2', 'Test *a*'], // a version dot needs a dot: "1a2" is two numbers
   ])('%s becomes %s', (name, expected) => {
     expect(versionedPattern(name)).toBe(expected);
   });
 
-  test.each(['Lint', 'Check hassfest', 'test_e2e_website', 'i18n check', 'k8s deploy', 'Lint: node-*', 'ci/circleci: test_*', ''])('%j is not versioned', (name) => {
+  test.each(['Lint', 'Check hassfest', 'test_e2e_website', 'i18n check', 'k8s deploy', 'Lint: node-*', 'ci/circleci: test_*', 'Test 22 *', ''])('%j is not versioned', (name) => {
     expect(versionedPattern(name)).toBeNull();
   });
 

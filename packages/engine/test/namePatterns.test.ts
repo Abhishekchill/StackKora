@@ -79,6 +79,16 @@ describe('a check run name with *', () => {
     expect(check([run('test (*)')], [runOf('test (22)', 'success', { headSha: 'sha-old' })]).verdict).toBe('pending');
   });
 
+  test('a failure wins over a run that waits for approval', () => {
+    expect(check([run('test (*)')], [runOf('test (22)', 'action_required'), runOf('test (24)', 'failure')]).verdict).toBe('fail');
+  });
+
+  test('a run that is still going is reported as running, not as skipped', () => {
+    const r = check([run('test (*)')], [runOf('test (22)', 'skipped'), runOf('test (24)', null)]);
+    expect(r.reason).toContain('Still running: "test (*)"');
+    expect(r.reason).not.toContain('skipped');
+  });
+
   test('an action_required run is waiting for approval', () => {
     expect(check([run('test (*)')], [runOf('test (22)', 'action_required')]).verdict).toBe('approve-ci');
   });
