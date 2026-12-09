@@ -9,9 +9,9 @@ describes the first trial.
 
 | Item | Why it comes first |
 | --- | --- |
-| 3 maintainers have said a clear yes to "try it in observe mode for 4 weeks" (interview question 12) | The gate in FOUNDATION. No agreement is recorded yet. If fewer than 3 agree, stop and rethink; do not build |
-| Go-ahead from the owner | CLAUDE.md: 3b has not started and needs it |
-| The five decisions in section 6 | They change what gets built |
+| ~~3 maintainers agree before 3b starts~~ | Changed on 9 December 2026 (decision 26): steps 1 to 7 start now. **Step 8 (write-back) waits for at least one maintainer who said a clear yes to "try it in observe mode for 4 weeks" (interview question 12).** No agreement is recorded yet; two discussions are posted |
+| Go-ahead from the owner | Given on 9 December 2026 for step 1; each step stops for review and a commit |
+| The five decisions in section 6 | Accepted on 9 December 2026 (decisions 27 to 31) |
 
 ## 1. Order of work
 
@@ -47,8 +47,8 @@ The engine does not import any of it.
 Proves:
 - Every migration applies to an empty database and can be run twice safely.
 - The lint rule that keeps the engine free of packages and Node APIs still passes.
-- `evaluations` cannot be updated or deleted by the app's own database role (append-only is enforced, not hoped for).
-- Two jobs for the same repository never run at the same time; jobs for different repositories do.
+- `evaluations` cannot be updated, and cannot be deleted or truncated except inside a transaction that sets `stackkora.purge` (the 90-day retention and uninstall jobs). A database trigger enforces it, not the application; a role-based rule would have blocked the retention job.
+- Two jobs for the same repository never run at the same time, and keep their order; jobs for different repositories do. pg-boss's `key_strict_fifo` queue policy on the repository id does this, with no lock code of ours.
 
 ### Step 2. Webhook receiver
 
@@ -248,9 +248,9 @@ that repository. Our own off switch is to remove the repository from the databas
 `enforce`. The target is 2 of 3 partners enforcing. We do not ask for enforcement until step 8 has passed its
 end-to-end test.
 
-## 6. Decisions needed from the owner
+## 6. Decisions (accepted on 9 December 2026, recorded as decisions 27 to 31 in FOUNDATION)
 
-| | Decision | Recommendation |
+| | Decision | Accepted as |
 | --- | --- | --- |
 | A | Hosting | Render (option A), with the backup restore test as the condition |
 | B | What observe shows on GitHub | Nothing. A neutral check run would be visible to contributors, and observe is "no comments, no labels" |
@@ -258,4 +258,4 @@ end-to-end test.
 | D | Triage permission counts as write access? | No. Write, maintain and admin only; the experiment in step 5 confirms |
 | E | Order | Observe first, write-back during the trial (the change in section 1) |
 
-No code or deployment starts until the gate in section 0 is met and these are answered.
+Steps 1 to 7 need no maintainer. Deployment still needs the owner's OK (CLAUDE.md), and step 8 still needs the agreement in section 0.

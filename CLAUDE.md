@@ -8,7 +8,7 @@ Read it before planning any work. It is the source of truth for scope.
 
 ## Current status
 
-- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 266 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) has not started: it needs the owner's go-ahead and the trial agreement from 3 maintainers. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
+- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 266 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) is under way by `docs/PHASE-3B-PLAN.md`: steps 1 to 7 (up to a working observe mode) are built without waiting for maintainer agreements (decision 26, 9 December 2026); step 8, write-back, waits for at least one maintainer to agree to a trial. Step 1 (database: `apps/server` migrations, pg-boss queue) is built and waits for the owner's commit; step 2 (webhook receiver) is next. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
 - Decided on 8 December 2026: no AI-written questions in the first release; limit
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
@@ -70,7 +70,9 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
 
 - `pnpm install`
 - `pnpm typecheck`
-- `pnpm test`
+- `pnpm test` (the server tests need Postgres: a local one on port 5432, or `TEST_DATABASE_URL` with a user who
+  may create databases; each test file makes and drops its own database. They fail, not skip, when none answers;
+  `STACKKORA_SKIP_DB_TESTS=1` skips them on purpose, and CI never does)
 - `pnpm lint`
 - `pnpm mutate` mutation check: breaks the code on purpose, one small change at a time, and the tests must fail
   each time (`scripts/mutate.ts`, mutants in `scripts/mutants.ts`; `--only=<text>`, `--keep`). Exit 1 if a mutant

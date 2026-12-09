@@ -1,0 +1,99 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Kysely, PostgresDialect, sql, type Generated } from 'kysely';
+import { Migrator, type Migration, type MigrationProvider } from 'kysely/migration';
+import pg from 'pg';
+
+export type PrStatus = 'not-evaluated' | 'exempt' | 'needs-work' | 'maintainer-review' | 'approve-ci' | 'checking' | 'eligible';
+
+export type Database = {
+  installations: {
+    id: number;
+    account_id: number;
+    account_login: string;
+    account_type: 'User' | 'Organization';
+    suspended_at: Date | null;
+    created_at: Generated<Date>;
+  };
+  repositories: {
+    id: number;
+    installation_id: number;
+    full_name: string;
+    default_branch: string;
+    mode: Generated<'observe' | 'enforce'>;
+    contract_version: string | null;
+    contract_error: string | null;
+    created_at: Generated<Date>;
+    updated_at: Generated<Date>;
+  };
+  pull_requests: {
+    repository_id: number;
+    number: number;
+    author_id: number;
+    head_sha: string;
+    status: PrStatus;
+    queue_state: Generated<'none' | 'waiting' | 'ready'>;
+    queue_position: number | null;
+    first_passed_at: Date | null;
+    updated_at: Generated<Date>;
+  };
+  evaluations: {
+    id: Generated<number>;
+    repository_id: number;
+    pr_number: number;
+    head_sha: string;
+    status: PrStatus;
+    reasons: Generated<string>; // JSON text of a list; Postgres stores it as jsonb
+    contract_version: string | null;
+    engine_version: string;
+    created_at: Generated<Date>;
+  };
+  webhook_deliveries: {
+    delivery_id: string;
+    event: string;
+    received_at: Generated<Date>;
+  };
+};
+
+const BIGINT = 20;
+
+/** A pool whose bigint columns come back as numbers. GitHub ids are far below 2^53; anything above is refused, not rounded. */
+export function createPool(connectionString: string): pg.Pool {
+  return new pg.Pool({
+    connectionString,
+    max: 10,
+    types: {
+      getTypeParser: ((oid: number, format?: 'text' | 'binary') => {
+        if (oid !== BIGINT) return pg.types.getTypeParser(oid, format as 'text');
+        return (value: string) => {
+          const n = Number(value);
+          if (!Number.isSafeInteger(n)) throw new Error(`bigint ${value} is too large for a JavaScript number`);
+          return n;
+        };
+      }) as typeof pg.types.getTypeParser,
+    },
+  });
+}
+
+export const createDb = (pool: pg.Pool): Kysely<Database> => new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+
+const MIGRATIONS_DIR = join(import.meta.dirname, '..', 'migrations');
+
+/** Each `NNNN_name.sql` file in the folder is one migration, run in name order (Kysely sorts them) inside one transaction. */
+const sqlFiles = (dir: string): MigrationProvider => ({
+  getMigrations: async () => {
+    const migrations: Record<string, Migration> = {};
+    for (const file of readdirSync(dir).filter((f) => /^\d{4}_.+\.sql$/.test(f))) {
+      const text = readFileSync(join(dir, file), 'utf8');
+      migrations[file.slice(0, -'.sql'.length)] = { up: async (db) => void (await sql.raw(text).execute(db)) };
+    }
+    return migrations;
+  },
+});
+
+/** Applies the migrations that have not run yet and returns their names. Safe to run again, and safe from two servers at once (Kysely takes a lock). */
+export async function migrate(db: Kysely<Database>, dir: string = MIGRATIONS_DIR): Promise<string[]> {
+  const { error, results } = await new Migrator({ db, provider: sqlFiles(dir) }).migrateToLatest();
+  if (error) throw error instanceof Error ? error : new Error(String(error));
+  return (results ?? []).filter((r) => r.status === 'Success').map((r) => r.migrationName);
+}
