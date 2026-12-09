@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client } from '@stackkora/github';
 import { GitHubError } from '@stackkora/github';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Deps } from '../src/backtest.ts';
 import { DOCTOR_USAGE } from '../src/doctor.ts';
 import { main, run } from '../src/index.ts';
@@ -12,10 +12,8 @@ const TOKEN = 'ghp_CANARYCANARYCANARYCANARYCANARY123456';
 const SHA = 'b'.repeat(40);
 const REPO = '/repos/o/r';
 
-let dir = '';
-beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'stackkora-doctor-'));
-});
+// Created when the file loads, because describe blocks that write files run before beforeAll.
+const dir = mkdtempSync(join(tmpdir(), 'stackkora-doctor-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, text: string) => {
   const path = join(dir, name);

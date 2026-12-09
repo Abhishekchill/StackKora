@@ -1,0 +1,11 @@
+# Scan with: gitleaks git . --redact
+# The only matches in this repository are made-up canary tokens in tests ("ghp_CANARY..."),
+# used to prove that a token is never printed. They are not real credentials.
+title = "StackKora"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake canary tokens used by the tests"
+regexes = ['''ghp_CANARY[A-Z0-9]{20,}''']

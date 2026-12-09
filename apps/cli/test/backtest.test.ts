@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client, RawPr } from '@stackkora/github';
 import { GitHubError } from '@stackkora/github';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { main } from '../src/index.ts';
 import { BACKTEST_USAGE, sixMonthsAgo, type Deps } from '../src/backtest.ts';
 
@@ -11,10 +11,8 @@ const TOKEN = 'ghp_CANARYCANARYCANARYCANARYCANARY123456';
 const NOW = new Date('2026-12-09T12:00:00Z');
 const END = '2026-11-01T12:00:00Z';
 
-let dir = '';
-beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'stackkora-bt-'));
-});
+// Created when the file loads, because describe blocks that write files run before beforeAll.
+const dir = mkdtempSync(join(tmpdir(), 'stackkora-bt-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const file = (name: string, text: string) => {
@@ -226,6 +224,14 @@ describe('a real run (with a fake GitHub)', () => {
     expect(text).toContain('stackkora-backtest-o-r.md');
     expect(text).toMatch(/GraphQL points: \d+/);
     expect(text).toMatch(/Requests: \d+/);
+  });
+
+  it('prints the same warning on the terminal when most PRs could not be judged', async () => {
+    const checks = file('checking.yml', 'version: 1\nrules:\n  accepted_issue: off\n  protected_paths: off\n  required_checks:\n    - { name: run, app_id: 15368 }\n');
+    const bad = await bt(['o/r', '--contract', checks, '--out', join(dir, 'w1.md')], setup({ merged: [raw(1), raw(2)] }));
+    expect(bad.out.join('\n')).toContain('Most PRs could not be judged. Run stackkora doctor on this contract.');
+    const good = await bt(['o/r', '--contract', contract(), '--out', join(dir, 'w2.md')], setup({ merged: [withIssue(1)] }));
+    expect(good.out.join('\n')).not.toContain('Most PRs');
   });
 
   it('searches merged and closed PRs since six months ago by default, and since a date when given', async () => {

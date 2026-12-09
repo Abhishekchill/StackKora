@@ -1,6 +1,0 @@
-version: 1
-rules:
-  accepted_issue:
-    label: bug
-  required_checks: off
-  protected_paths: off

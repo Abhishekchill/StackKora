@@ -15,7 +15,7 @@ import {
 } from '@stackkora/github';
 import { classify, type Judged, type Kind } from './classify.ts';
 import { CannotRead, readLimited, type Io } from './contractFile.ts';
-import { describeRules, renderReport, summarize } from './report.ts';
+import { describeRules, judgedWarning, renderReport, summarize } from './report.ts';
 
 /** Everything the command takes from outside, so tests can replace it. */
 export type Deps = {
@@ -251,6 +251,8 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
       io.out(`${label}: ${x.held.length} of ${x.judged} judged; could not be judged for missing data: ${x.missingData}`);
     };
     io.out(`Report written to ${outPath}`);
+    const notJudged = judgedWarning(items);
+    if (notJudged !== null) io.out(`Warning: ${notJudged}`);
     line('Merged PRs that would have been held (false alarms)', 'merged');
     line('Closed, unmerged PRs that would have been held (likely saved review time)', 'closed');
     const usage = client.usage();

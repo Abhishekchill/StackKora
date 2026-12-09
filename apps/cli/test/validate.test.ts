@@ -2,13 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { run } from '../src/index.ts';
 
-let dir = '';
-beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'stackkora-cli-'));
-});
+// Created when the file loads, because describe blocks that write files run before beforeAll.
+const dir = mkdtempSync(join(tmpdir(), 'stackkora-cli-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const file = (name: string, content: string | Uint8Array) => {

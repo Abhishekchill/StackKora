@@ -108,6 +108,25 @@ function summarizeKind(items: Judged[]): KindSummary {
   };
 }
 
+export const MOST_NOT_JUDGED = 'Most PRs could not be judged. Run stackkora doctor on this contract.';
+
+/**
+ * Of the PRs the rules apply to (not excluded authors, exempt, drafts or other bases), how many got a
+ * decision (eligible, or held in some way) rather than staying "checking" for lack of data or results.
+ */
+export function judgedShare(items: Judged[]): { judged: number; applicable: number } {
+  const decided = new Set<Group>(['eligible', 'needs-work', 'maintainer-review', 'approve-ci']);
+  const applicable = items.filter((j) => decided.has(j.group) || j.group === 'checking');
+  return { judged: applicable.filter((j) => decided.has(j.group)).length, applicable: applicable.length };
+}
+
+/** The warning as one line, or null when at least half were judged (or there was nothing to judge). */
+export function judgedWarning(items: Judged[]): string | null {
+  const { judged, applicable } = judgedShare(items);
+  if (judged * 2 >= applicable) return null; // also true when applicable is 0
+  return `${MOST_NOT_JUDGED} Only ${judged} of ${applicable} PRs the rules apply to were judged (eligible or held); the rest are still "checking", so the numbers below say little.`;
+}
+
 export function summarize(items: Judged[]): Record<Kind, KindSummary> {
   return { merged: summarizeKind(items.filter((j) => j.kind === 'merged')), closed: summarizeKind(items.filter((j) => j.kind === 'closed')) };
 }
@@ -167,6 +186,8 @@ export function renderReport(input: ReportInput): string {
   const add = (...lines: string[]) => out.push(...lines);
 
   add(`# StackKora backtest: ${repo}`, '');
+  const warning = judgedWarning(items);
+  if (warning !== null) add(`> **${MOST_NOT_JUDGED}**${warning.slice(MOST_NOT_JUDGED.length)}`, '');
   add(
     `Generated ${input.generatedAt.slice(0, 10)}. Window: PRs merged or closed since ${input.since}. ` +
       `Read ${input.sampled.merged.read} of ${input.sampled.merged.total} merged PRs and ${input.sampled.closed.read} of ${input.sampled.closed.total} closed without merging ` +

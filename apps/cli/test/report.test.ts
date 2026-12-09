@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Judged, Kind } from '../src/classify.ts';
-import { describeRules, md, renderReport, summarize, type ReportInput } from '../src/report.ts';
+import { MOST_NOT_JUDGED, describeRules, judgedShare, md, renderReport, summarize, type ReportInput } from '../src/report.ts';
 import { contractOf } from './helpers.ts';
 
 let counter = 0;
@@ -326,5 +326,57 @@ describe('describeRules', () => {
 
   it('says plainly when size ignores nothing', () => {
     expect(describeRules(contractOf({ size: { ignore: [] } })).join('\n')).toContain('nothing is left out');
+  });
+});
+
+describe('when most PRs could not be judged', () => {
+  const many = (kind: Kind, group: Group, n: number) => Array.from({ length: n }, () => item(kind, group));
+  const warned = (items: Judged[]) => renderReport(base(items)).includes(MOST_NOT_JUDGED);
+
+  it('the warning says what to do', () => {
+    expect(MOST_NOT_JUDGED).toBe('Most PRs could not be judged. Run stackkora doctor on this contract.');
+  });
+
+  it('counts eligible and held (needs-work, maintainer-review, approve-ci) as judged; checking is not', () => {
+    const items = [...many('merged', 'eligible', 1), ...many('merged', 'needs-work', 1), ...many('closed', 'maintainer-review', 1), ...many('closed', 'approve-ci', 1), ...many('closed', 'checking', 3)];
+    expect(judgedShare(items)).toEqual({ judged: 4, applicable: 7 });
+  });
+
+  it('PRs the rules were never meant to judge (excluded, exempt, draft, other base) are not in the count', () => {
+    const items = [...many('merged', 'eligible', 1), ...many('merged', 'excluded', 20), ...many('merged', 'exempt', 20), ...many('closed', 'draft', 20), ...many('closed', 'other-base', 20)];
+    expect(judgedShare(items)).toEqual({ judged: 1, applicable: 1 });
+    expect(warned(items)).toBe(false);
+  });
+
+  it('warns when fewer than half were judged, counting merged and closed together', () => {
+    expect(warned([...many('merged', 'eligible', 4), ...many('closed', 'checking', 5)])).toBe(true);
+  });
+
+  it('does not warn at exactly half', () => {
+    expect(warned([...many('merged', 'eligible', 5), ...many('closed', 'checking', 5)])).toBe(false);
+  });
+
+  it('warns when nothing was judged at all', () => {
+    expect(warned(many('merged', 'checking', 3))).toBe(true);
+  });
+
+  it('does not warn when there is nothing to judge', () => {
+    expect(warned([])).toBe(false);
+    expect(warned(many('merged', 'excluded', 5))).toBe(false);
+  });
+
+  it('is the first thing after the title, above the date and the contract, and says how many', () => {
+    const report = renderReport(base([...many('merged', 'eligible', 1), ...many('closed', 'checking', 3)]));
+    const lines = report.split('\n');
+    expect(lines[0]).toBe('# StackKora backtest: fastify/fastify');
+    expect(lines[2]).toMatch(/^> \*\*Most PRs could not be judged\. Run stackkora doctor on this contract\.\*\*/);
+    expect(lines[2]).toContain('1 of 4');
+    expect(lines[2]).toContain('still "checking"');
+    expect(report.indexOf('Most PRs could not be judged')).toBeLessThan(report.indexOf('Generated'));
+    expect(report.indexOf('Most PRs could not be judged')).toBeLessThan(report.indexOf('## Contract used'));
+  });
+
+  it('a report with enough judged PRs has no such warning', () => {
+    expect(renderReport(base(many('merged', 'eligible', 3)))).not.toContain('could not be judged. Run');
   });
 });

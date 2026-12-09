@@ -1,6 +1,0 @@
-version: 1
-rules:
-  accepted_issue: off
-  protected_paths: off
-  required_checks:
-    - Lint
