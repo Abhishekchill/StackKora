@@ -7,14 +7,14 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.strict,
   {
-    // The engine gets facts as input: no packages, Node APIs, network or clock.
+    // The engine gets facts as input: no packages (except zod), Node APIs, network or clock.
     // ponytail: catches mistakes, not deliberate evasion (e.g. dynamic import()).
     files: ['packages/engine/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [{ regex: '^(?!\\./|\\.\\./)|^\\.\\./\\.\\./' }] },
+        { patterns: [{ regex: '^(?!\\./|\\.\\./|zod$)|^\\.\\./\\.\\./' }] },
       ],
       'no-restricted-globals': [
         'error',

@@ -20,6 +20,10 @@ test.each([
   expect(await brokenRules(code)).toContain(rule);
 });
 
+test('engine code may import zod', async () => {
+  expect(await brokenRules("import { z } from 'zod'; export const s = z.string();")).toEqual([]);
+});
+
 test('engine code may import its own files', async () => {
   expect(await brokenRules("import './index.js';")).toEqual([]);
 });

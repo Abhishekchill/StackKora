@@ -88,12 +88,12 @@ Draft PRs are ignored until the author marks them ready.
 
 | Rule | Passes when | Default |
 | --- | --- | --- |
-| Accepted issue | The PR closes an open issue that carries the `accepted` label | On |
+| Accepted issue | The PR closes at least one issue, and **every** issue it closes is open and carries the `accepted` label | On |
 | Size | Changed files and lines are within limits | On |
 | Protected paths | No CI or other protected files are touched | On |
 | Required checks | The named CI checks, from the expected CI app, pass on the latest commit | On |
-| Tests changed | Source changes come with test changes | Off |
-| AI disclosure | The PR description answers the project's AI-use question | Off |
+| Tests changed | Source changes come with test changes; test and ignored paths are configurable | Off |
+| AI disclosure | The description has a line starting with the project's marker (default `AI use:`) followed by a real answer, not empty and not a placeholder such as `<...>` | Off |
 | Competing PR | No other open PR closes the same issue | Warn only |
 
 Competing PRs only trigger a warning, because a hard block would let a careless PR claim an issue and shut out a better one.
@@ -268,6 +268,8 @@ The work is estimated at 190 hours. In calendar time that is about 16 weeks at 1
 
 Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers something concrete to react to. If fewer than 3 of 10 want a trial, stop before 3b and rethink.
 
+**Carried to Phase 3b.** Experiment 5 left a gap: read each check's title and summary text as a maintainer and as an outsider, and confirm they are readable. The status check does not block merging unless a project makes it required.
+
 **Backtest limits.** Old PRs were never asked to follow new rules. Each test contract will therefore copy the project's written rules from that period. Missing history is reported as "unknown", never as a pass.
 
 ## Decision records
@@ -283,6 +285,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 7 | Override and exemption skip both rules and queue | A maintainer chose to look at the PR now | Slots do not count this review work | Accepted |
 | 8 | Unfinished or unreadable CI shows `pending` | Missing information is never a pass | One more status to explain | Accepted |
 | 9 | The product is named StackKora; labels keep the `intake/` prefix | The prefix tells contributors what a label means | Labels do not carry the product name | Accepted |
+| 10 | Every linked issue must be open and accepted | Otherwise `Closes #1, closes #2` would close an unapproved issue on merge | Stricter than "at least one" | Accepted |
 
 ## GitHub assumptions to test
 

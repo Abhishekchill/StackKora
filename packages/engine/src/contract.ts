@@ -1,0 +1,163 @@
+import { z } from 'zod';
+
+// The app id of GitHub Actions. A plain check name in the contract means "from GitHub Actions".
+const GITHUB_ACTIONS_APP_ID = 15368;
+
+const MAX_PATTERNS = 50;
+const MAX_PATTERN_LENGTH = 200;
+
+const hasControlCharacter = (s: string) => [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+
+/** A string of 1 to `max` characters on one line. */
+const text = (max: number, message: string) =>
+  z.custom<string>(
+    (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !hasControlCharacter(v),
+    { error: message },
+  );
+
+const whole = (min: number, max: number) =>
+  z.custom<number>((v) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max, {
+    error: `must be a whole number from ${min} to ${max}.`,
+  });
+
+/**
+ * Why a path pattern is not allowed, or null. Only "*" and "**" are special, and
+ * "**" must be a whole folder name. There are no regular expressions.
+ */
+function patternProblem(p: string, plainFile = false): string | null {
+  if (p === '') return 'must not be empty.';
+  if (p.length > MAX_PATTERN_LENGTH) return `must be at most ${MAX_PATTERN_LENGTH} characters.`;
+  if (hasControlCharacter(p)) return 'must not contain control characters.';
+  if (p.includes('\\')) return 'must not contain "\\".';
+  if (p.startsWith('/')) return 'must not start with "/".';
+  const parts = p.split('/');
+  if (parts.includes('..')) return 'must not contain "..".';
+  if (parts.some((s) => s.includes('**') && s !== '**')) return '"**" must only be used as a whole folder name.';
+  if (plainFile && (p.includes('*') || p.endsWith('/'))) return 'must be the path of one file.';
+  return null;
+}
+
+const path = (plainFile = false) =>
+  z
+    .string({ error: 'must be a path pattern.' })
+    .superRefine((value, ctx) => {
+      const problem = patternProblem(value, plainFile);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    });
+
+const patterns = (notAList: string) =>
+  z.array(path(), { error: notAList }).max(MAX_PATTERNS, { error: `at most ${MAX_PATTERNS} patterns.` });
+
+const fresh = <T>(items: readonly T[]) => () => [...items];
+
+/**
+ * A rule can be switched "off" (or false), "on" (or true, meaning its defaults),
+ * or given settings. An empty value is an error, not a silent "off". The result
+ * is null when the rule is off.
+ */
+function rule<T extends z.ZodType>(inner: T, whenMissing: unknown): z.ZodType<z.output<T> | null> {
+  const off = (v: unknown) => v === 'off' || v === false;
+  const on = (v: unknown) => v === 'on' || v === true;
+  // preprocess types its output as unknown, so the type is restored here.
+  return z.preprocess(
+    (v) => (v === undefined ? whenMissing : off(v) ? null : on(v) ? {} : v === null ? undefined : v),
+    inner.nullable(),
+  ) as unknown as z.ZodType<z.output<T> | null>;
+}
+
+const settings = <S extends z.ZodRawShape>(shape: S) =>
+  z.strictObject(shape, { error: 'must be "on", "off" or a list of settings.' });
+
+const DEFAULT_TEST_PATHS = [
+  '**/*.test.*',
+  '**/*.spec.*',
+  '**/*_test.*',
+  '**/test_*.py',
+  '**/test/**',
+  '**/tests/**',
+  '**/__tests__/**',
+] as const;
+
+const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.');
+
+const checkShape = z.strictObject(
+  { name: checkName, app_id: whole(1, 2_147_483_647).default(GITHUB_ACTIONS_APP_ID) },
+  { error: 'must be a check name, or "name" with an "app_id".' },
+);
+
+const requiredCheck = z.preprocess(
+  (v) => (typeof v === 'string' ? { name: v } : v),
+  checkShape,
+) as unknown as z.ZodType<z.output<typeof checkShape>>;
+
+const login = z.custom<string>(
+  (v) => typeof v === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/.test(v),
+  { error: 'must be a GitHub user name, such as "octocat".' },
+);
+
+const contractSchema = z.strictObject({
+  version: z.literal(1, { error: 'must be the number 1.' }),
+  mode: z.enum(['observe', 'enforce'], { error: 'must be "observe" or "enforce".' }).default('observe'),
+  review_slots: whole(1, 100).default(5),
+  exempt: z
+    .strictObject({
+      merged_prs: whole(1, 1000).nullable().default(null),
+      users: z
+        .array(login, { error: 'must be a list of user names.' })
+        .max(500, { error: 'at most 500 names.' })
+        .default(fresh([])),
+      vouched_file: path(true).nullable().default(null),
+    })
+    .prefault({}),
+  rules: z
+    .strictObject({
+      accepted_issue: rule(settings({ label: text(50, 'must be a label name of 1 to 50 characters.').default('accepted') }), {}),
+      size: rule(settings({ max_files: whole(1, 100_000).default(20), max_lines: whole(1, 100_000).default(600) }), {}),
+      protected_paths: rule(patterns('must be "off" or a list of path patterns.'), ['.github/workflows/**']),
+      required_checks: rule(
+        z
+          .array(requiredCheck, { error: 'must be "off" or a list of checks.' })
+          .max(30, { error: 'at most 30 checks.' }),
+        [],
+      ),
+      tests_changed: rule(
+        settings({
+          test_paths: patterns('must be a list of path patterns.')
+            .min(1, { error: 'needs at least one pattern.' })
+            .default(fresh(DEFAULT_TEST_PATHS)),
+          ignore_paths: patterns('must be a list of path patterns.').default(fresh(['**/*.md', 'docs/**'])),
+        }),
+        null,
+      ),
+      ai_disclosure: rule(settings({ marker: text(100, 'must be 1 to 100 characters on one line.').default('AI use:') }), null),
+      competing_pr: rule(z.literal('warn', { error: 'must be "warn" or "off".' }), 'warn'),
+    })
+    .prefault({} as never),
+});
+
+export type Contract = z.output<typeof contractSchema>;
+
+export type ContractResult = { ok: true; contract: Contract } | { ok: false; errors: string[] };
+
+/** Setting names come from a file anyone can propose a change to, so keep them short and quoted. */
+const quote = (key: string) => JSON.stringify(key.length > 40 ? `${key.slice(0, 40)}…` : key);
+
+/**
+ * Checks a contract that was already read from YAML. Reports every problem in
+ * plain words, each starting with where it is, such as "rules.size.max_files: ...".
+ */
+export function parseContract(input: unknown): ContractResult {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return { ok: false, errors: ['The contract must be a set of settings, such as "version: 1".'] };
+  }
+  const result = contractSchema.safeParse(input);
+  if (result.success) return { ok: true, contract: result.data };
+  return {
+    ok: false,
+    errors: result.error.issues.map((issue) => {
+      const where = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
+      const what = issue.code === 'unrecognized_keys' ? `Unknown setting ${issue.keys.map(quote).join(', ')}.` : issue.message;
+      return where + what;
+    }),
+  };
+}

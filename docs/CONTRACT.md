@@ -1,0 +1,102 @@
+# The contract file
+
+`.github/stackkora.yml`, read **only from the default branch**. A PR cannot
+change its own rules. Every setting is optional except `version`. Unknown
+settings are errors, so a typo is reported instead of ignored.
+
+The engine checks a contract that has already been read from YAML
+(`parseContract` in `packages/engine/src/contract.ts`). Reading the file and
+limiting its size come with the reader, in a later stage.
+
+## Settings and defaults
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `version` | none, required | Must be `1` |
+| `mode` | `observe` | `observe` reports only. `enforce` comments, labels and sets the check |
+| `review_slots` | `5` | Whole number 1 to 100. How many PRs may be `ready` at once |
+| `exempt.merged_prs` | none | Whole number 1 to 1000. Authors with this many merged PRs skip the rules and the queue |
+| `exempt.users` | none | Up to 500 GitHub user names (`dependabot[bot]` style allowed). Skip the rules and the queue |
+| `exempt.vouched_file` | none | Path of one file in the repository, no wildcards |
+
+### Rules
+
+Each rule is `off` (or `false`), `on` (or `true`, meaning its defaults), or a set
+of settings. An empty value such as `size:` is an error, not "off".
+
+| Rule | Default | Settings |
+| --- | --- | --- |
+| `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters) |
+| `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000 |
+| `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off` |
+| `required_checks` | `[]` (none required) | Up to 30 entries. A name means a GitHub Actions check. `{ name, app_id }` names another CI app |
+| `tests_changed` | off | `test_paths` and `ignore_paths`, lists of patterns |
+| `ai_disclosure` | off | `marker` (`AI use:`) |
+| `competing_pr` | `warn` | `warn` or `off`. It never blocks |
+
+`tests_changed` defaults when on:
+- `test_paths`: `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`, `**/test/**`, `**/tests/**`, `**/__tests__/**`
+- `ignore_paths`: `**/*.md`, `docs/**` (changes to these do not count as source changes)
+
+### What counts as a changed line (`size`)
+
+- **Files** are the changed paths in the PR, as GitHub reports them. A rename
+  counts as one file.
+- **Lines** are additions plus deletions, as GitHub reports them for the whole
+  PR. A modified line is one deletion plus one addition, so it counts twice.
+- A renamed file with no edits counts as one file and no lines. A binary file
+  counts as one file and no lines.
+- Nothing is excluded: lockfiles and generated files count.
+- The rule passes when files are **at or under** `max_files` and lines are **at
+  or under** `max_lines`. If GitHub cannot report the numbers, the result is
+  "unknown", never a pass.
+
+### Path patterns
+
+Used by `protected_paths`, `tests_changed` and the checks on `vouched_file`.
+Only these are special:
+
+- `*` matches any characters inside one folder or file name.
+- `**` matches any number of folders, and must be a whole folder name
+  (`docs/**`, `**/*.test.*`, never `a**b`).
+
+Everything else, including `(`, `[` and `.`, is literal, so `src/[id]/page.ts`
+and `.env` work. There are no regular expressions. A pattern is rejected when it
+is empty, longer than 200 characters, contains a control character or `\`,
+starts with `/`, or contains a `..` folder. A list holds at most 50 patterns.
+
+### AI disclosure marker
+
+The description must contain a line starting with the marker (default
+`AI use:`) followed by an answer. Empty text, or a placeholder such as `<...>`,
+fails.
+
+## Example
+
+```yaml
+version: 1
+mode: observe
+review_slots: 5
+
+exempt:
+  merged_prs: 2
+  users: [trusted-dev]
+  vouched_file: .github/VOUCHED.td
+
+rules:
+  accepted_issue: { label: accepted }
+  size: { max_files: 20, max_lines: 600 }
+  protected_paths: [".github/workflows/**"]
+  required_checks: ["test", "lint"]
+  tests_changed: off
+  ai_disclosure: off
+  competing_pr: warn
+```
+
+YAML 1.1 reads a bare `off` as `false`. Both spellings are accepted.
+
+## Reasons contributors see
+
+Every failing rule will return a reason a contributor can act on. For example:
+"This PR targets `dev`. Retarget it to `main` so it can close its issue." These
+come with the rules in Stage 3.
