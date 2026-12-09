@@ -57,6 +57,7 @@ function setup(world: World = {}) {
       return client as unknown as Client;
     },
     exists: () => false,
+    gitIgnores: () => true,
     writeReport: () => {
       throw new Error('doctor writes no files');
     },
@@ -194,6 +195,24 @@ describe('a contract with a mistake', () => {
     const s = setup({ runs: [{ ...lintRun, name: 'Lint\u001b[2J (x)' }, { ...lintRun, id: 9, name: 'Other' }] });
     const r = await doctor(['o/r', '--contract', file('esc.yml', 'version: 1\nrules:\n  accepted_issue: off\n  protected_paths: off\n  required_checks:\n    - lint\n')], s);
     expect(r.text).not.toContain('\u001b');
+  });
+});
+
+describe('advice', () => {
+  const VERSIONED = 'version: 1\nrules:\n  accepted_issue: off\n  protected_paths: off\n  required_checks:\n    - "Lint: node-26"\n';
+
+  it('a versioned name is advice with the exact pattern: exit 0, and counted apart from problems', async () => {
+    const r = await doctor(['o/r', '--contract', file('v.yml', VERSIONED)], setup({ runs: [{ ...lintRun, name: 'Lint: node-26' }] }));
+    expect(r.code).toBe(0);
+    expect(r.text).toContain('[advice]');
+    expect(r.text).toContain('Fix: Write it as "Lint: node-*"');
+    expect(r.text).toMatch(/0 problems, 0 could not be checked, 1 advice, 1 ok/);
+  });
+
+  it('no advice is counted as 0', async () => {
+    const r = await doctor(['o/r', '--contract', file('nv.yml', GOOD)], setup({ runs: [lintRun] }));
+    expect(r.text).toMatch(/0 advice/);
+    expect(r.text).not.toContain('[advice]');
   });
 });
 

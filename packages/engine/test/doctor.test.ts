@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { diagnose, type DoctorPr, type DoctorRun, type DoctorStatus, type Finding } from '../src/doctor.ts';
+import { diagnose, versionedPattern, type DoctorPr, type DoctorRun, type DoctorStatus, type Finding } from '../src/doctor.ts';
 import { parseContract } from '../src/contract.ts';
 
 function contractOf(rules: Record<string, unknown> = {}, exempt: Record<string, unknown> = {}) {
@@ -424,6 +424,133 @@ describe('text from GitHub in findings', () => {
 
   test('a label name with control characters is escaped', () => {
     const f = diagnose({ contract: contractOf({ accepted_issue: { label: 'accepted' }, size: 'off', protected_paths: 'off' }), prs: [], labels: ['accepted\u001b[2J pr'], repoFiles: [] });
+    expect(f.map((x) => `${x.message} ${x.fix ?? ''}`).join('\n')).not.toContain('\u001b');
+  });
+});
+
+describe('check names with *', () => {
+  test('a pattern is matched against the names seen: ok when a run fits', () => {
+    const f = diagnose({ ...base, contract: checks(['Lint: node-*']), prs: many(4, () => pr(1, [run('Lint: node-26')])) });
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ level: 'ok' });
+    expect(f[0]?.message).toContain('4 of 4');
+  });
+
+  test('a pattern that fits nothing is never seen', () => {
+    const f = diagnose({ ...base, contract: checks(['Lint: node-*']), prs: many(4, () => pr(1, [run('Build')])) });
+    expect(find(f, 'checks', 'problem')[0]?.message).toContain('never seen');
+  });
+
+  test('a pattern that fits a commit status is told apart from a check run', () => {
+    const f = diagnose({ ...base, contract: checks([{ name: 'ci/*', app_id: 77 }]), prs: many(3, () => pr(1, [run('Build')], [status('ci/a', 'bot[bot]', true)])) });
+    const [one] = find(f, 'checks', 'problem');
+    expect(one?.message).toContain('commit status');
+    expect(one?.fix).toContain('{ name: "ci/*", status: true, creators: ["bot[bot]"] }');
+  });
+
+  test('a status pattern is ok when a trusted status fits', () => {
+    const f = diagnose({ ...base, contract: checks([{ name: 'ci/*', status: true }]), prs: many(3, () => pr(1, [], [status('ci/a', 'maintainer')])) });
+    expect(f[0]).toMatchObject({ level: 'ok' });
+  });
+
+  test('a pattern from another app is a wrong app id', () => {
+    const f = diagnose({ ...base, contract: checks(['Lint: *']), prs: many(3, () => pr(1, [run('Lint: x', 'success', 777)])) });
+    expect(find(f, 'checks', 'problem')[0]?.fix).toContain('app_id: 777');
+  });
+
+  test('a pattern skipped on some of the names counts as skipped on that PR', () => {
+    const prs = [
+      ...many(4, (i) => pr(i, [run('Build 22'), run('Build 24')], [], ['src/a.ts'])),
+      ...many(3, (i) => pr(10 + i, [run('Build 22'), run('Build 24', 'skipped')], [], ['docs/a.md'])),
+    ];
+    const [one] = find(diagnose({ ...base, contract: checks(['Build *']), prs }), 'checks', 'problem');
+    expect(one?.message).toContain('skipped on 3 of 7');
+  });
+});
+
+describe('versionedPattern', () => {
+  test.each([
+    ['Lint: node-26, ubuntu-latest', 'Lint: node-*, ubuntu-latest'],
+    ['test-unit (24, ubuntu-latest)', 'test-unit (*, ubuntu-latest)'],
+    ['test-dev (ubuntu-24.04, 22.x)', 'test-dev (ubuntu-*, *)'],
+    ['python3.12 tests', 'python* tests'],
+    ['Node 20', 'Node *'],
+    ['node20', 'node*'],
+    ['Build 1 and 2', 'Build * and *'],
+    ['go1.22.3', 'go*'],
+    ['v2', 'v*'],
+    ['Shard 12', 'Shard *'],
+  ])('%s becomes %s', (name, expected) => {
+    expect(versionedPattern(name)).toBe(expected);
+  });
+
+  test.each(['Lint', 'Check hassfest', 'test_e2e_website', 'i18n check', 'k8s deploy', 'Lint: node-*', 'ci/circleci: test_*', ''])('%j is not versioned', (name) => {
+    expect(versionedPattern(name)).toBeNull();
+  });
+
+  test('a version in the middle of a word is left alone, one at its end is not', () => {
+    expect(versionedPattern('a1b')).toBeNull();
+    expect(versionedPattern('ab1')).toBe('ab*');
+    expect(versionedPattern('1ab')).toBe('*ab');
+  });
+
+  test('digits followed by .x and a trailing dot', () => {
+    expect(versionedPattern('Node 22.x')).toBe('Node *');
+    expect(versionedPattern('Node 22. Next')).toBe('Node *. Next');
+    expect(versionedPattern('3.x.y 4')).toBe('*.y *');
+  });
+});
+
+describe('a check name that looks versioned', () => {
+  const versioned = (name: string, runs: DoctorRun[]) => diagnose({ ...base, contract: checks([name]), prs: many(4, () => pr(1, runs)) });
+
+  test('is advice even when it matches today: the name will change with the next upgrade', () => {
+    const f = versioned('Lint: node-26', [run('Lint: node-26')]);
+    expect(f.map((x) => x.level)).toEqual(['ok', 'advice']);
+    const advice = f[1];
+    expect(advice?.area).toBe('checks');
+    expect(advice?.message).toContain('looks versioned');
+    expect(advice?.fix).toContain('"Lint: node-*"');
+    expect(advice?.fix).toContain('matches any run of characters');
+  });
+
+  test('says so when other versions of the same name were seen', () => {
+    const f = diagnose({ ...base, contract: checks(['Lint: node-24']), prs: [pr(1, [run('Lint: node-24')]), pr(2, [run('Lint: node-26')]), pr(3, [run('Lint: node-26')])] });
+    const advice = find(f, 'checks', 'advice')[0];
+    expect(advice?.message).toContain('"Lint: node-26"');
+    expect(advice?.message).toMatch(/Also seen as/);
+  });
+
+  test('without other versions seen, it does not claim any', () => {
+    const advice = find(versioned('Lint: node-26', [run('Lint: node-26')]), 'checks', 'advice')[0];
+    expect(advice?.message).not.toMatch(/Also seen/);
+  });
+
+  test('a name that already has * gets no advice', () => {
+    expect(find(versioned('Lint: node-*', [run('Lint: node-26')]), 'checks', 'advice')).toEqual([]);
+  });
+
+  test('a name with no version gets no advice', () => {
+    expect(find(versioned('Lint', [run('Lint')]), 'checks', 'advice')).toEqual([]);
+  });
+
+  test('is given even when the check was never seen, next to the problem', () => {
+    const f = versioned('Lint: node-26', [run('Test')]);
+    expect(f.map((x) => x.level)).toEqual(['problem', 'advice']);
+  });
+
+  test('applies to a commit status too', () => {
+    const f = diagnose({ ...base, contract: checks([{ name: 'ci/py3.12', status: true }]), prs: many(3, () => pr(1, [], [status('ci/py3.12', 'maintainer')])) });
+    expect(find(f, 'checks', 'advice')[0]?.fix).toContain('"ci/py*"');
+  });
+
+  test('is advice, which is not a problem: the other findings are unchanged', () => {
+    const f = versioned('Lint: node-26', [run('Lint: node-26')]);
+    expect(find(f, 'checks', 'problem')).toEqual([]);
+  });
+
+  test('the suggested name is only ever built from the contract name, not from GitHub text', () => {
+    const f = diagnose({ ...base, contract: checks(['Lint: node-24']), prs: many(3, () => pr(1, [run('Lint: node-24'), run('Lint: node-9\u001b[2J')])) });
     expect(f.map((x) => `${x.message} ${x.fix ?? ''}`).join('\n')).not.toContain('\u001b');
   });
 });

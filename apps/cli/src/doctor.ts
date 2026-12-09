@@ -16,7 +16,7 @@ export const DOCTOR_USAGE = [
 
 const NAME = /^[A-Za-z0-9._-]+$/;
 const TITLES = { checks: 'Required checks', labels: 'Labels', paths: 'Paths' } as const;
-const MARK = { ok: '[ok]', problem: '[PROBLEM]', unknown: '[unknown]' } as const;
+const MARK = { ok: '[ok]', problem: '[PROBLEM]', unknown: '[unknown]', advice: '[advice]' } as const;
 
 function parse(args: readonly string[]): { owner: string; repo: string; contractPath: string } | string {
   let contractPath: string | undefined;
@@ -89,7 +89,7 @@ export async function runDoctor(args: readonly string[], io: Io, deps: Deps): Pr
     }
 
     const n = (level: Finding['level']) => findings.filter((f) => f.level === level).length;
-    io.out(`\nSummary: ${count(n('problem'), 'problem')}, ${n('unknown')} could not be checked, ${n('ok')} ok.`);
+    io.out(`\nSummary: ${count(n('problem'), 'problem')}, ${n('unknown')} could not be checked, ${n('advice')} advice, ${n('ok')} ok.`);
     if (n('unknown') > 0) io.out('"Could not be checked" is not a pass: fix what is missing and run doctor again.');
     return n('problem') > 0 ? 1 : 0;
   } catch (error) {

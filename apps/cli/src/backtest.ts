@@ -1,4 +1,6 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { parseContractText, type Contract } from '@stackkora/engine';
 import {
@@ -15,7 +17,7 @@ import {
 } from '@stackkora/github';
 import { classify, type Judged, type Kind } from './classify.ts';
 import { CannotRead, readLimited, type Io } from './contractFile.ts';
-import { describeRules, judgedWarning, renderReport, summarize } from './report.ts';
+import { describeRules, detailsPath, judgedWarning, renderDetails, renderReport, summarize } from './report.ts';
 
 /** Everything the command takes from outside, so tests can replace it. */
 export type Deps = {
@@ -26,6 +28,8 @@ export type Deps = {
   makeClient: (token: string, cacheDir: string) => Client;
   exists: (path: string) => boolean;
   writeReport: (path: string, text: string, force: boolean) => void;
+  /** Whether git ignores this path: true or false inside a git repository, null if that cannot be told. */
+  gitIgnores: (path: string) => boolean | null;
 };
 
 export const realDeps = (): Deps => ({
@@ -35,7 +39,14 @@ export const realDeps = (): Deps => ({
   gh: ghAuthToken,
   makeClient: (token, cacheDir) => createClient({ token, cacheDir }),
   exists: existsSync,
-  writeReport: (path, text, force) => writeFileSync(path, text, { flag: force ? 'w' : 'wx' }),
+  writeReport: (path, text, force) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text, { flag: force ? 'w' : 'wx' });
+  },
+  gitIgnores: (path) => {
+    const r = spawnSync('git', ['check-ignore', '-q', '--', path], { stdio: 'ignore' });
+    return r.status === 0 ? true : r.status === 1 ? false : null;
+  },
 });
 
 export const BACKTEST_USAGE = [
@@ -51,15 +62,17 @@ export const BACKTEST_USAGE = [
   '  --out <file>        report file (default stackkora-backtest-<owner>-<repo>.md)',
   '  --force             overwrite the report file if it exists',
   '  --dry-run           list the rules that would apply and the cost, without contacting GitHub',
+  '  --private-details   also write every held, warned and waiting PR, by number and title, to interviews/<owner>-<repo>-details.md',
+  '                      (the folder must be gitignored). Without it the report has totals and reasons only',
   '  --seen              mark the report: this project\'s earlier results were looked at, so it is not a held-out test',
   '  --no-exemptions     ignore exemptions: judge every PR that is not excluded by the rules alone',
   'Exit codes: 0 done, 1 the contract is not valid, 2 could not run.',
 ];
 
-type Options = { owner: string; repo: string; contractPath: string; limit: number; since: string | null; out: string | null; force: boolean; dryRun: boolean; noExemptions: boolean; seen: boolean };
+type Options = { owner: string; repo: string; contractPath: string; limit: number; since: string | null; out: string | null; force: boolean; dryRun: boolean; noExemptions: boolean; seen: boolean; privateDetails: boolean };
 
 const WITH_VALUE = ['--contract', '--limit', '--since', '--out'];
-const FLAGS = ['--force', '--dry-run', '--no-exemptions', '--seen'];
+const FLAGS = ['--force', '--dry-run', '--no-exemptions', '--seen', '--private-details'];
 const NAME = /^[A-Za-z0-9._-]+$/;
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 500;
@@ -113,7 +126,7 @@ function parseArgs(args: readonly string[], today: string): Options | string {
     if (!real) return '--since must be a real date written YYYY-MM-DD.';
     if (since > today) return '--since is in the future.';
   }
-  return { owner, repo, contractPath, limit, since, out: values.get('--out') ?? null, force: flags.has('--force'), dryRun: flags.has('--dry-run'), noExemptions: flags.has('--no-exemptions'), seen: flags.has('--seen') };
+  return { owner, repo, contractPath, limit, since, out: values.get('--out') ?? null, force: flags.has('--force'), dryRun: flags.has('--dry-run'), noExemptions: flags.has('--no-exemptions'), seen: flags.has('--seen'), privateDetails: flags.has('--private-details') };
 }
 
 /** Backtests judge PRs one at a time, so the competing-PR check (it needs every PR open at the time) is always off. */
@@ -153,6 +166,7 @@ function dryRun(opts: Options, contract: Contract, since: string, now: Date, io:
   }
   io.out(needsMerged ? '  - Merged-PR count for the exemption: 1 search' : '  - No merged-PR search is needed');
   io.out('  - Issue history, files and the description: read with the listing; PRs over 100 files need more pages');
+  if (opts.privateDetails) io.out(`--private-details: per-PR details would be written to ${detailsPath(opts.owner, opts.repo)}.`);
   io.out(`Estimated cost: up to ${total} requests (excluded authors cost nothing, so it is usually less).`);
 }
 
@@ -216,6 +230,18 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
     return 2;
   }
 
+  const detailsFile = detailsPath(opts.owner, opts.repo);
+  if (opts.privateDetails) {
+    if (deps.gitIgnores(detailsFile) === false) {
+      io.err('interviews/ is not in .gitignore, so the per-PR details could be committed by mistake. Add "interviews/" to .gitignore first.');
+      return 2;
+    }
+    if (!opts.force && deps.exists(detailsFile)) {
+      io.err(`${detailsFile} already exists. Use --force to overwrite it.`);
+      return 2;
+    }
+  }
+
   try {
     const token = resolveToken(deps.env, deps.gh);
     const client = deps.makeClient(token, defaultCacheDir(deps.env, deps.home));
@@ -228,7 +254,7 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
     const cost = costBetween(before, await client.rateLimit());
 
     const items = [...merged.items, ...closed.items];
-    const report = renderReport({
+    const input = {
       repo: `${opts.owner}/${opts.repo}`,
       generatedAt: now.toISOString(),
       since,
@@ -242,8 +268,9 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
       usage: client.usage(),
       cost,
       oldWindow,
-    });
-    deps.writeReport(outPath, report, opts.force);
+    };
+    deps.writeReport(outPath, renderReport(input), opts.force);
+    if (opts.privateDetails) deps.writeReport(detailsFile, renderDetails(input), opts.force);
 
     const s = summarize(items);
     const line = (label: string, k: Kind) => {
@@ -251,6 +278,7 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
       io.out(`${label}: ${x.held.length} of ${x.judged} judged; could not be judged for missing data: ${x.missingData}`);
     };
     io.out(`Report written to ${outPath}`);
+    if (opts.privateDetails) io.out(`Per-PR details (private, never commit): ${detailsFile}`);
     const notJudged = judgedWarning(items);
     if (notJudged !== null) io.out(`Warning: ${notJudged}`);
     line('Merged PRs that would have been held (false alarms)', 'merged');

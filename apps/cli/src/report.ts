@@ -3,7 +3,6 @@ import { EXCLUDE_REASONS } from '@stackkora/github';
 import type { Group, Judged, Kind, ReasonKey } from './classify.ts';
 
 const GROUPS: Group[] = ['eligible', 'needs-work', 'maintainer-review', 'approve-ci', 'checking', 'exempt', 'other-base', 'draft', 'excluded'];
-const MAX_LIST = 50;
 const MAX_REASONS = 8;
 
 /** Text written by outsiders goes into the report only through this: one line, clipped, with every markdown, html and mention character escaped. */
@@ -179,9 +178,7 @@ function fence(text: string): string[] {
 export function renderReport(input: ReportInput): string {
   const { repo, items } = input;
   const s = summarize(items);
-  const link = (n: number) => `[#${n}](https://github.com/${repo}/pull/${n})`;
   const repeats = repeatedPrs(items);
-  const repeatSize = new Map(repeats.flatMap((g) => g.map((j) => [j.number, g.length] as const)));
   const out: string[] = [];
   const add = (...lines: string[]) => out.push(...lines);
 
@@ -194,6 +191,7 @@ export function renderReport(input: ReportInput): string {
       `(\`--limit ${input.limitPerKind}\` means up to ${input.limitPerKind} merged plus up to ${input.limitPerKind} closed PRs, most recently updated first).`,
     '',
   );
+  add('This report names no individual PR, author or title: only totals and reasons.', '');
   if (input.seen) {
     add("> **Seen project.** This project's earlier results were looked at before this contract was written, so these numbers are not a held-out test.", '');
   }
@@ -220,21 +218,12 @@ export function renderReport(input: ReportInput): string {
   add('', '"Held" means at least one rule failed. Missing data is never counted as a hold or a pass.', '');
 
   const reasonRows = (list: CountedWithVerdict[]) => list.slice(0, MAX_REASONS).map((r) => [String(r.count), `\`${r.rule}\``, cell(r.text)]);
-  const heldList = (list: Judged[]) => {
-    const lines = list.slice(0, MAX_LIST).map((j) => {
-      const again = repeatSize.get(j.number);
-      return `- ${link(j.number)} ${md(j.title, 100)}${again ? ` (one of ${again} PRs with the same author and title)` : ''}: ${j.reasons.map((r) => md(r, 300)).join(' ')}`;
-    });
-    if (list.length > MAX_LIST) lines.push(`- and ${list.length - MAX_LIST} more`);
-    return lines;
-  };
-
   add('### Merged PRs that would have been held', '');
   if (merged.held.length === 0) add('None.', '');
-  else add(...table(['PRs', 'Rule', 'Reason'], reasonRows(merged.needsWorkReasons)), '', ...heldList(merged.held), '');
+  else add(...table(['PRs', 'Rule', 'Reason'], reasonRows(merged.needsWorkReasons)), '');
   add('### Closed, unmerged PRs that would have been held', '');
   if (closed.held.length === 0) add('None.', '');
-  else add('Most common reasons:', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(closed.needsWorkReasons)), '', ...heldList(closed.held), '');
+  else add('Most common reasons:', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(closed.needsWorkReasons)), '');
 
   add('### Warnings', '');
   const warned = tally(items, (j) => j.warnings.length > 0, undefined, 'warnings');
@@ -242,14 +231,8 @@ export function renderReport(input: ReportInput): string {
   else add('Rules set to `warn` found these. They did not hold any PR.', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(warned)), '');
 
   add('### PRs that would have waited for maintainer review', '');
-  const review = [...merged.review.map((j) => ({ j, kind: 'merged' })), ...closed.review.map((j) => ({ j, kind: 'closed' }))];
-  if (review.length === 0) add('None.', '');
-  else {
-    add(...table(['PRs', 'Rule', 'Reason'], reasonRows(tally(items, (j) => j.group === 'maintainer-review'))), '');
-    add(...review.slice(0, MAX_LIST).map(({ j, kind }) => `- ${link(j.number)} (${kind}) ${md(j.title, 100)}`));
-    if (review.length > MAX_LIST) add(`- and ${review.length - MAX_LIST} more`);
-    add('');
-  }
+  if (merged.review.length + closed.review.length === 0) add('None.', '');
+  else add(...table(['PRs', 'Rule', 'Reason'], reasonRows(tally(items, (j) => j.group === 'maintainer-review'))), '');
 
   add('## What happened to every PR', '');
   add(...table(['Group', 'Merged', 'Closed'], GROUPS.map((g) => [g, String(merged.counts[g]), String(closed.counts[g])])), '');
@@ -262,8 +245,8 @@ export function renderReport(input: ReportInput): string {
   add('### Repeated PRs', '');
   if (repeats.length === 0) add('No PR was sent more than once (same author, same title).', '');
   else {
-    add('The same author sent the same title more than once. Each PR is counted on its own above, so one person re-sending a PR counts several times.', '');
-    add(...table(['PRs', 'Title', 'Which'], repeats.slice(0, MAX_LIST).map((g) => [`${g.length} PRs`, cell(g[0]?.title ?? ''), g.map((j) => link(j.number)).join(', ')])), '');
+    const inAll = repeats.reduce((sum, g) => sum + g.length, 0);
+    add(`${repeats.length} ${repeats.length === 1 ? 'group of PRs was' : 'groups of PRs were'} sent more than once (same author, same title), ${inAll} PRs in all. Each PR is counted on its own above, so one person re-sending a PR counts several times.`, '');
   }
 
   add('## Why PRs were checking', '');
@@ -305,6 +288,51 @@ export function renderReport(input: ReportInput): string {
   add(`- Requests: ${usage.requests} (${usage.notModified} answered "not modified", ${usage.cacheHits} reused from the GraphQL cache)`);
   add(`- GraphQL points: ${n(cost.graphql)}`, `- REST points: ${n(cost.core)}`, `- Search points: ${n(cost.search)}`);
   if (usage.waitedMs > 0) add(`- Waited ${Math.round(usage.waitedMs / 1000)} seconds for rate limits`);
+  return `${out.join('\n')}\n`;
+}
+
+/** Where the private details of a run are written (the folder is gitignored). */
+export const detailsPath = (owner: string, repo: string) => `interviews/${owner}-${repo}-details.md`;
+
+/**
+ * Every PR named: held, warned, waiting, checking and repeated. This names contributors, so it is
+ * never part of the report that is published; `--private-details` writes it under `interviews/`.
+ */
+export function renderDetails(input: ReportInput): string {
+  const { repo, items } = input;
+  const link = (n: number) => `[#${n}](https://github.com/${repo}/pull/${n})`;
+  const repeats = repeatedPrs(items);
+  const repeatSize = new Map(repeats.flatMap((g) => g.map((j) => [j.number, g.length] as const)));
+  const out: string[] = [];
+  const add = (...lines: string[]) => out.push(...lines);
+  const kindOf = (j: Judged) => `(${j.kind})`;
+  const section = (title: string, list: Judged[], line: (j: Judged) => string) => {
+    add(`## ${title}`, '');
+    if (list.length === 0) add('None.', '');
+    else add(...list.map(line), '');
+  };
+  const again = (j: Judged) => {
+    const n = repeatSize.get(j.number);
+    return n ? ` (one of ${n} PRs with the same author and title)` : '';
+  };
+  const reasons = (j: Judged) => j.reasons.map((r) => md(r, 300)).join(' ');
+
+  add(`# PRIVATE: per-PR detail for ${repo}`, '');
+  add('> **Do not publish, commit or paste this file.** It names individual pull requests and their authors. It is kept under `interviews/`, which is gitignored. The public report has totals and reasons only.', '');
+  add(`Generated ${input.generatedAt.slice(0, 10)}. Window: PRs merged or closed since ${input.since}. The same run, the same numbers as the public report.`, '');
+  const kind = (k: Kind) => items.filter((j) => j.kind === k);
+  section('Merged PRs that would have been held', kind('merged').filter((j) => j.group === 'needs-work'), (j) => `- ${link(j.number)} ${md(j.title, 100)}${again(j)}: ${reasons(j)}`);
+  section('Closed, unmerged PRs that would have been held', kind('closed').filter((j) => j.group === 'needs-work'), (j) => `- ${link(j.number)} ${md(j.title, 100)}${again(j)}: ${reasons(j)}`);
+  section('PRs carrying a warning', items.filter((j) => j.warnings.length > 0), (j) => `- ${link(j.number)} ${kindOf(j)} ${md(j.title, 100)}: ${j.warnings.map((w) => md(w.text, 300)).join(' ')}`);
+  section('PRs that would have waited for maintainer review', items.filter((j) => j.group === 'maintainer-review'), (j) => `- ${link(j.number)} ${kindOf(j)} ${md(j.title, 100)}`);
+  section('PRs that were checking', items.filter((j) => j.group === 'checking'), (j) => `- ${link(j.number)} ${kindOf(j)} ${md(j.title, 100)}: ${reasons(j)}`);
+
+  add('## Repeated PRs', '');
+  if (repeats.length === 0) add('No PR was sent more than once (same author, same title).', '');
+  else {
+    add('The same author sent the same title more than once. Each PR is counted on its own, so one person re-sending a PR counts several times.', '');
+    add(...table(['PRs', 'Title', 'Which'], repeats.map((g) => [`${g.length} PRs`, cell(g[0]?.title ?? ''), g.map((j) => link(j.number)).join(', ')])), '');
+  }
   return `${out.join('\n')}\n`;
 }
 

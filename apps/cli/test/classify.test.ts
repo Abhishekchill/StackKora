@@ -11,8 +11,55 @@ describe('template: reasons that differ only in details count together', () => {
     expect(template('Changes "a\\"b" and "c"')).toBe('Changes "…" and "…"');
   });
 
+  it('keeps the check names of required_checks, which come from the contract, with their digits', () => {
+    expect(template('Required checks failed: "Lint: node-26", "test (22.x)" and 4 more. Fix #12.', 'required_checks')).toBe('Required checks failed: "Lint: node-26", "test (22.x)" and N more. Fix #N.');
+    expect(template('The required check "ci/circleci: test_unit-1" was skipped.', 'required_checks')).toBe('The required check "ci/circleci: test_unit-1" was skipped.');
+  });
+
+  it('still hides who made an ignored status, even for required_checks', () => {
+    expect(template('No status from a trusted creator yet for: "ci/a". Ignored statuses with that name from "some-bot[bot]" and 2 more. If checks never start, ask.', 'required_checks')).toBe(
+      'No status from a trusted creator yet for: "ci/a". Ignored statuses with that name from "…". If checks never start, ask.',
+    );
+  });
+
+  it('keeps quotes hidden for every other rule, whose quotes can hold file names or branch names', () => {
+    for (const rule of ['tests_changed', 'protected_paths', 'size', 'accepted_issue', 'ai_disclosure', 'exemption', undefined]) {
+      expect(template('Files "src/secret-name.ts" and "a/b" 12', rule)).toBe('Files "…" and "…" N');
+    }
+  });
+
   it('hides text an outsider wrote (it is always quoted)', () => {
     expect(template('This PR changes "../../etc/passwd [x](http://evil)"')).not.toContain('evil');
+  });
+});
+
+describe('real check names in the reasons', () => {
+  const needs = contractOf({ competing_pr: 'off', protected_paths: 'off', accepted_issue: 'off', required_checks: [{ name: 'Lint: node-*', app_id: 15368 }, { name: 'Test 22', app_id: 15368 }] });
+  const run = (name: string, conclusion: 'success' | 'failure') => ({ id: Math.floor(Math.random() * 1e6), name, appId: 15368, headSha: 'a'.repeat(40), status: 'completed' as const, conclusion });
+
+  it('a failed required check is counted under its own name, with the digits', () => {
+    const j = classify('merged', rebuilt({ ci: known({ checkRuns: [run('Lint: node-26', 'failure'), run('Test 22', 'success')], workflowRuns: [] }) }), needs);
+    expect(j.group).toBe('needs-work');
+    expect(j.keys).toEqual([{ rule: 'required_checks', verdict: 'fail', text: 'Required check "Lint: node-*" failed. Fix the problem and push a new commit.' }]);
+  });
+
+  it('two different checks that failed are two different reasons', () => {
+    const a = classify('merged', rebuilt({ ci: known({ checkRuns: [run('Lint: node-26', 'failure'), run('Test 22', 'success')], workflowRuns: [] }) }), needs);
+    const b = classify('merged', rebuilt({ ci: known({ checkRuns: [run('Lint: node-26', 'success'), run('Test 22', 'failure')], workflowRuns: [] }) }), needs);
+    expect(a.keys[0]?.text).not.toBe(b.keys[0]?.text);
+  });
+
+  it('a pending check is named too', () => {
+    const j = classify('merged', rebuilt({ ci: known({ checkRuns: [run('Test 22', 'success')], workflowRuns: [] }) }), needs);
+    expect(j.group).toBe('checking');
+    expect(j.keys[0]?.text).toContain('"Lint: node-*"');
+  });
+
+  it('warnings keep quotes hidden: they come from rules that quote file names', () => {
+    const w = contractOf({ competing_pr: 'off', protected_paths: 'off', accepted_issue: 'off', tests_changed: 'on' });
+    const j = classify('merged', rebuilt({ changedFiles: known(['src/private-name.ts']), size: sized(1, 1, 0) }), w);
+    expect(j.warnings.length).toBeGreaterThan(0);
+    expect(j.warnings.map((x) => x.text).join(' ')).not.toContain('private-name');
   });
 });
 

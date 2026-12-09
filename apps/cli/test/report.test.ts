@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, Judged, Kind } from '../src/classify.ts';
-import { MOST_NOT_JUDGED, describeRules, judgedShare, md, renderReport, summarize, type ReportInput } from '../src/report.ts';
+import { MOST_NOT_JUDGED, describeRules, judgedShare, md, renderDetails, renderReport, summarize, type ReportInput } from '../src/report.ts';
 import { contractOf } from './helpers.ts';
 
 let counter = 0;
@@ -83,42 +83,6 @@ describe('the report', () => {
     expect(renderReport(base([]))).toContain('`--limit 100` means up to 100 merged plus up to 100 closed PRs');
   });
 
-  it('shows PRs waiting for a maintainer apart from the holds, and does not count them as holds', () => {
-    const key = { rule: 'protected_paths', verdict: 'maintainer-review', text: 'This PR changes a protected file: "…". A maintainer has to decide on it.' };
-    const items = [item('merged', 'maintainer-review', { number: 77, title: 'Fix links', reasons: ['A maintainer has to decide on it.'], keys: [key] }), item('merged', 'maintainer-review', { keys: [key] }), item('merged', 'eligible'), item('closed', 'maintainer-review', { keys: [key] }), item('closed', 'needs-work', fail())];
-    const report = renderReport(base(items));
-    expect(report).toContain('Merged PRs that would have been held (false alarms): **0 of 3 judged (0.0%)**');
-    expect(report).toContain("Waiting for a maintainer's decision (protected paths): merged **2** of 3 judged, closed **1** of 2 judged");
-    expect(report).toContain('### PRs that would have waited for maintainer review');
-    expect(report).toContain('[#77](https://github.com/fastify/fastify/pull/77)');
-    expect(report).toMatch(/\| 3 \|[^\n]*protected file/);
-    expect(report).toMatch(/\| maintainer-review \| 2 \| 1 \|/);
-  });
-
-  it('flags repeated PRs: the same author with the same title, ignoring capitals and spacing', () => {
-    const a = item('closed', 'needs-work', { author: 'sam', title: 'Add  guide', ...fail() });
-    const b = item('closed', 'needs-work', { author: 'sam', title: 'add guide', ...fail() });
-    const c = item('merged', 'eligible', { author: 'sam', title: 'ADD GUIDE' });
-    const other = item('closed', 'needs-work', { author: 'kim', title: 'add guide', ...fail() });
-    const report = renderReport(base([a, b, c, other]));
-    expect(report).toContain('## Repeated PRs');
-    expect(report).toContain(`[#${a.number}](https://github.com/fastify/fastify/pull/${a.number}), [#${b.number}]`);
-    expect(report).toContain('3 PRs');
-    expect(report).toContain('(one of 3 PRs with the same author and title)');
-    const held = report.split('\n').find((l) => l.startsWith(`- [#${other.number}]`)) ?? '';
-    expect(held).not.toContain('same author and title');
-  });
-
-  it('treats author names without regard to capitals, and lists the biggest group first', () => {
-    const x1 = item('closed', 'needs-work', { author: 'Sam', title: 'one', ...fail() });
-    const x2 = item('closed', 'needs-work', { author: 'sam', title: 'one', ...fail() });
-    const y = [1, 2, 3].map(() => item('closed', 'needs-work', { author: 'kim', title: 'two', ...fail() }));
-    const report = renderReport(base([x1, x2, ...y]));
-    const section = report.slice(report.indexOf('## Repeated PRs'));
-    expect(section).toContain(`[#${x1.number}]`);
-    expect(section.indexOf(`[#${y[0]?.number}]`)).toBeLessThan(section.indexOf(`[#${x1.number}]`));
-  });
-
   it('says so when nothing is repeated, and never repeats a PR with no author', () => {
     expect(renderReport(base([item('merged', 'eligible')]))).toContain('No PR was sent more than once');
     const x = item('merged', 'excluded', { author: null, title: '' });
@@ -130,20 +94,6 @@ describe('the report', () => {
     const report = renderReport(base([item('merged', 'excluded', { excludedFor: 'member' })]));
     expect(report).toContain('no merged PRs were judged');
     expect(report).not.toContain('NaN');
-  });
-
-  it('lists every held merged PR with its reasons and a link', () => {
-    const report = renderReport(base([item('merged', 'needs-work', { number: 4242, title: 'Fix things', ...fail('The PR is too big.', 'size') })]));
-    expect(report).toContain('[#4242](https://github.com/fastify/fastify/pull/4242)');
-    expect(report).toContain('Fix things');
-    expect(report).toContain('The PR is too big.');
-  });
-
-  it('caps long lists and says how many more there are', () => {
-    const items = Array.from({ length: 60 }, () => item('merged', 'needs-work', fail()));
-    const report = renderReport(base(items));
-    expect(report).toContain('and 10 more');
-    expect(report.split('\n').filter((l) => l.startsWith('- [#')).length).toBe(50);
   });
 
   it('shows the most common reasons for closed PRs that would have been held', () => {
@@ -378,5 +328,162 @@ describe('when most PRs could not be judged', () => {
 
   it('a report with enough judged PRs has no such warning', () => {
     expect(renderReport(base(many('merged', 'eligible', 3)))).not.toContain('could not be judged. Run');
+  });
+});
+
+describe('the public report names no individual PR', () => {
+  const secret = (extra: Partial<Judged>) => ({ number: 98765, title: 'SECRET-TITLE fixes a thing', author: 'secret-author', ...extra });
+  const everyGroup = (): Judged[] => [
+    item('merged', 'needs-work', { ...secret({}), ...fail('Too big.', 'size') }),
+    item('closed', 'needs-work', { ...secret({ number: 98766 }), ...fail('Too big.', 'size') }),
+    item('merged', 'maintainer-review', { ...secret({ number: 98767 }), keys: [{ rule: 'protected_paths', verdict: 'maintainer-review', text: 'A maintainer has to decide.' }] }),
+    item('merged', 'eligible', { ...secret({ number: 98768 }), warnings: [{ rule: 'tests_changed', verdict: 'warn', text: 'No tests.' }] }),
+    item('closed', 'checking', { ...secret({ number: 98769 }), keys: [{ rule: 'required_checks', verdict: 'pending', text: 'Still running.' }] }),
+    item('closed', 'draft', secret({ number: 98770 })),
+    item('merged', 'other-base', secret({ number: 98771 })),
+    item('closed', 'exempt', secret({ number: 98772 })),
+    item('merged', 'excluded', { excludedFor: 'bot' }),
+  ];
+
+  it('has no PR number, title, author or link anywhere, even for held, warned and waiting PRs', () => {
+    const report = renderReport(base(everyGroup()));
+    expect(report).not.toMatch(/9876\d|9877\d/);
+    expect(report).not.toContain('SECRET-TITLE');
+    expect(report).not.toContain('secret-author');
+    expect(report).not.toContain('/pull/');
+    expect(report).not.toMatch(/\[#\d+\]/);
+  });
+
+  it('still has the totals and the reasons', () => {
+    const report = renderReport(base(everyGroup()));
+    expect(report).toMatch(/\| 1 \|[^\n]*Too big\./);
+    expect(report).toContain('Merged PRs that would have been held (false alarms): **1 of 3 judged');
+    expect(report).toContain('No tests.');
+    expect(report).toContain('A maintainer has to decide.');
+    expect(report).toMatch(/\| needs-work \| 1 \| 1 \|/);
+  });
+
+  it('says that it lists no individual PR, near the top', () => {
+    const report = renderReport(base(everyGroup()));
+    expect(report).toContain('This report names no individual PR, author or title');
+    expect(report.indexOf('names no individual PR')).toBeLessThan(report.indexOf('## Contract used'));
+  });
+
+  it('shows repeated PRs only as counts', () => {
+    const a = item('closed', 'needs-work', { author: 'zed-writer', title: 'Add  zebra-guide', ...fail() });
+    const b = item('closed', 'needs-work', { author: 'zed-writer', title: 'add zebra-guide', ...fail() });
+    const c = item('merged', 'eligible', { author: 'zed-writer', title: 'ADD ZEBRA-GUIDE' });
+    const x = item('closed', 'needs-work', { author: 'quill-author', title: 'quokka', ...fail() });
+    const y = item('closed', 'needs-work', { author: 'quill-author', title: 'QUOKKA', ...fail() });
+    const report = renderReport(base([a, b, c, x, y]));
+    expect(report).toContain('## Repeated PRs');
+    expect(report).toContain('2 groups of PRs were sent more than once (same author, same title), 5 PRs in all.');
+    expect(report).not.toContain('zed-writer');
+    expect(report).not.toContain('zebra');
+    expect(report).not.toContain('quill-author');
+  });
+
+  it('one repeated group is worded in the singular', () => {
+    const a = item('closed', 'eligible', { author: 'sam', title: 'x' });
+    const b = item('closed', 'eligible', { author: 'sam', title: 'x' });
+    expect(renderReport(base([a, b]))).toContain('1 group of PRs was sent more than once (same author, same title), 2 PRs in all.');
+  });
+
+  it('says nothing is repeated, and never repeats a PR with no author', () => {
+    expect(renderReport(base([item('merged', 'eligible')]))).toContain('No PR was sent more than once');
+    const x = item('merged', 'excluded', { author: null, title: '' });
+    const y = item('merged', 'excluded', { author: null, title: '' });
+    expect(renderReport(base([x, y]))).toContain('No PR was sent more than once');
+  });
+});
+
+describe('the private details file', () => {
+  const key = { rule: 'protected_paths', verdict: 'maintainer-review', text: 'A maintainer has to decide.' };
+  const withDetails = (items: Judged[]) => renderDetails(base(items));
+
+  it('starts with a loud private notice, and says where the public numbers are', () => {
+    const text = withDetails([]);
+    expect(text.startsWith('# PRIVATE: per-PR detail for fastify/fastify')).toBe(true);
+    expect(text).toContain('Do not publish, commit or paste');
+    expect(text).toContain('interviews/');
+  });
+
+  it('lists every held merged PR with its reasons and a link', () => {
+    const text = withDetails([item('merged', 'needs-work', { number: 4242, title: 'Fix things', ...fail('The PR is too big.', 'size') })]);
+    expect(text).toContain('## Merged PRs that would have been held');
+    expect(text).toContain('[#4242](https://github.com/fastify/fastify/pull/4242)');
+    expect(text).toContain('Fix things');
+    expect(text).toContain('The PR is too big.');
+  });
+
+  it('lists closed held PRs separately from merged ones', () => {
+    const text = withDetails([item('merged', 'needs-work', { number: 1, ...fail() }), item('closed', 'needs-work', { number: 2, ...fail() })]);
+    const closedAt = text.indexOf('## Closed, unmerged PRs that would have been held');
+    expect(text.indexOf('[#1]')).toBeLessThan(closedAt);
+    expect(text.indexOf('[#2]')).toBeGreaterThan(closedAt);
+  });
+
+  it('lists PRs carrying a warning, with the warning', () => {
+    const text = withDetails([item('merged', 'eligible', { number: 55, title: 'Tiny', warnings: [{ rule: 'tests_changed', verdict: 'warn', text: 'No tests.' }] }), item('merged', 'eligible', { number: 56 })]);
+    expect(text).toContain('## PRs carrying a warning');
+    expect(text).toContain('[#55](https://github.com/fastify/fastify/pull/55) (merged) Tiny');
+    expect(text).toContain('No tests.');
+    expect(text).not.toContain('[#56]');
+  });
+
+  it('lists PRs waiting for a maintainer, and says which kind they ended as', () => {
+    const text = withDetails([item('merged', 'maintainer-review', { number: 77, title: 'Fix links', keys: [key] }), item('closed', 'maintainer-review', { number: 78, keys: [key] })]);
+    expect(text).toContain('## PRs that would have waited for maintainer review');
+    expect(text).toContain('[#77](https://github.com/fastify/fastify/pull/77) (merged) Fix links');
+    expect(text).toContain('[#78](https://github.com/fastify/fastify/pull/78) (closed)');
+  });
+
+  it('lists PRs that were checking, with their reasons', () => {
+    const text = withDetails([item('closed', 'checking', { number: 90, title: 'Waiting', reasons: ['Still running: "x".'], keys: [] })]);
+    expect(text).toContain('## PRs that were checking');
+    expect(text).toContain('[#90](https://github.com/fastify/fastify/pull/90) (closed) Waiting');
+    expect(text).toContain('Still running');
+  });
+
+  it('flags repeated PRs: the same author with the same title, ignoring capitals and spacing', () => {
+    const a = item('closed', 'needs-work', { author: 'sam', title: 'Add  guide', ...fail() });
+    const b = item('closed', 'needs-work', { author: 'sam', title: 'add guide', ...fail() });
+    const c = item('merged', 'eligible', { author: 'sam', title: 'ADD GUIDE' });
+    const other = item('closed', 'needs-work', { author: 'kim', title: 'add guide', ...fail() });
+    const text = withDetails([a, b, c, other]);
+    expect(text).toContain('## Repeated PRs');
+    expect(text).toContain(`[#${a.number}](https://github.com/fastify/fastify/pull/${a.number}), [#${b.number}]`);
+    expect(text).toContain('3 PRs');
+    expect(text).toContain('(one of 3 PRs with the same author and title)');
+    const held = text.split('\n').find((l) => l.startsWith(`- [#${other.number}]`)) ?? '';
+    expect(held).not.toContain('same author and title');
+  });
+
+  it('lists the biggest repeated group first, treating author names without regard to capitals', () => {
+    const x1 = item('closed', 'needs-work', { author: 'Sam', title: 'one', ...fail() });
+    const x2 = item('closed', 'needs-work', { author: 'sam', title: 'one', ...fail() });
+    const y = [1, 2, 3].map(() => item('closed', 'needs-work', { author: 'kim', title: 'two', ...fail() }));
+    const text = withDetails([x1, x2, ...y]);
+    const section = text.slice(text.indexOf('## Repeated PRs'));
+    expect(section).toContain(`[#${x1.number}]`);
+    expect(section.indexOf(`[#${y[0]?.number}]`)).toBeLessThan(section.indexOf(`[#${x1.number}]`));
+  });
+
+  it('says None for an empty list, and never lists excluded PRs', () => {
+    const text = withDetails([item('merged', 'excluded', { excludedFor: 'bot', number: 31337 })]);
+    expect(text).not.toContain('31337');
+    expect(text.match(/\nNone\.\n/g)?.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('lists every PR, however many: the file is private, so there is no cap', () => {
+    const text = withDetails(Array.from({ length: 60 }, () => item('merged', 'needs-work', fail())));
+    expect(text.split('\n').filter((l) => l.startsWith('- [#')).length).toBe(60);
+  });
+
+  it('treats text an outsider wrote as text, as the public report does', () => {
+    const text = withDetails([item('merged', 'needs-work', { title: '[click](http://evil.example) @maintainer <img src=x>', ...fail() })]);
+    expect(text).not.toContain('[click](http://evil');
+    expect(text).not.toContain('<img');
+    expect(text).not.toContain('@maintainer');
   });
 });

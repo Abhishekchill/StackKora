@@ -41,9 +41,21 @@ export type Judged = {
   missingData: boolean;
 };
 
-/** Quoted text, issue numbers and other numbers are replaced, so "#12 is closed" and "#40 is closed" count together. */
-export const template = (reason: string): string =>
-  reason.replace(/"(?:[^"\\]|\\.)*"/g, '"…"').replace(/#\d+/g, '#N').replace(/\d+/g, 'N');
+const QUOTED = /"(?:[^"\\]|\\.)*"/g;
+const numbers = (text: string) => text.replace(/#\d+/g, '#N').replace(/\d+/g, 'N');
+
+/**
+ * Quoted text, issue numbers and other numbers are replaced, so "#12 is closed" and "#40 is closed" count
+ * together, and so text an outsider wrote (file names, branch names) never reaches the report. The one
+ * exception: the check names in a `required_checks` reason come from the contract, so they stay, with
+ * their digits ("Lint: node-26"), and different checks are counted apart. Who made an ignored status is hidden.
+ */
+export function template(reason: string, rule?: string): string {
+  if (rule !== 'required_checks') return numbers(reason.replace(QUOTED, '"…"'));
+  const text = reason.replace(/Ignored statuses with that name from [^.]*\./, 'Ignored statuses with that name from "…".');
+  // Splitting at the quoted parts puts them at the odd positions.
+  return text.split(/("(?:[^"\\]|\\.)*")/).map((part, i) => (i % 2 === 1 ? part : numbers(part))).join('');
+}
 
 const ofStatus: Record<string, string[]> = {
   'needs-work': ['fail'],
@@ -55,7 +67,7 @@ const ofStatus: Record<string, string[]> = {
 function keysOf(decision: Decision): ReasonKey[] {
   const verdicts = ofStatus[decision.status];
   if (verdicts) {
-    const fromRules = decision.results.filter((r) => verdicts.includes(r.verdict)).map((r) => ({ rule: r.rule as string, verdict: r.verdict as string, text: template(r.reason) }));
+    const fromRules = decision.results.filter((r) => verdicts.includes(r.verdict)).map((r) => ({ rule: r.rule as string, verdict: r.verdict as string, text: template(r.reason, r.rule as string) }));
     if (fromRules.length > 0) return fromRules;
   }
   // Exemptions (and unreadable exemptions) are decided before any rule runs.
@@ -80,7 +92,7 @@ export function classify(kind: Kind, item: Rebuilt, contract: Contract): Judged 
     group: decision.status as Group,
     reasons: decision.reasons,
     keys,
-    warnings: decision.results.filter((r) => r.verdict === 'warn').map((r) => ({ rule: r.rule as string, verdict: 'warn', text: template(r.reason) })),
+    warnings: decision.results.filter((r) => r.verdict === 'warn').map((r) => ({ rule: r.rule as string, verdict: 'warn', text: template(r.reason, r.rule as string) })),
     missingData: decision.status === 'checking' && (decision.results.some((r) => r.verdict === 'unknown') || decision.results.length === 0),
   };
 }

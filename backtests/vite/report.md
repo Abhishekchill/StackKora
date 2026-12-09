@@ -2,6 +2,10 @@
 
 Generated 2026-12-09. Window: PRs merged or closed since 2026-06-09. Read 100 of 702 merged PRs and 100 of 385 closed without merging (`--limit 100` means up to 100 merged plus up to 100 closed PRs, most recently updated first).
 
+This report names no individual PR, author or title: only totals and reasons.
+
+> **Seen project.** This project's earlier results were looked at before this contract was written, so these numbers are not a held-out test.
+
 ## Contract used
 
 This contract was applied to every PR. It is a guess at the project's real practice, so other settings give other numbers.
@@ -9,7 +13,7 @@ This contract was applied to every PR. It is a guess at the project's real pract
 - `accepted_issue`: off
 - `size`: off
 - `protected_paths`: off
-- `required_checks`: Semantic Pull Request \(app 15368\), Build &amp; Test Passed or Skipped \(app 15368\), Lint: node-26, ubuntu-latest \(app 15368\)
+- `required_checks`: Semantic Pull Request \(app 15368\), Build &amp; Test Passed or Skipped \(app 15368\), Lint: node-\*, ubuntu-latest \(app 15368\); skipped counts as passing
 - `tests_changed`: code changes must come with test changes \(test paths: \*\*/\*.test.\*, \*\*/\*.spec.\*, \*\*/\*\_test.\*, \*\*/test\_\*.py, \*\*/test/\*\*, \*\*/tests/\*\*, \*\*/\_\_tests\_\_/\*\*\) (warn only: never holds a PR)
 - `ai_disclosure`: off
 - `competing_pr`: off
@@ -20,10 +24,7 @@ This contract was applied to every PR. It is a guess at the project's real pract
 <details><summary>The contract file as given</summary>
 
 ```yaml
-# Held-out test 2. Written ONLY from vitejs/vite's CONTRIBUTING.md, its pull request template and its
-# branch ruleset (required checks), before any result was seen. Not an official Vite file. The
-# contract is not to be changed after the run (the only edit before the run: accepted_issue set to off,
-# because the docs only advise an issue).
+# Round 3 of the vite test (round 2 plus a * in the Lint check name). NOT held-out: the contract was changed after round 1 was seen (see below).
 version: 1
 mode: observe
 rules:
@@ -42,11 +43,17 @@ rules:
   # The branch ruleset for `main` (GET /repos/vitejs/vite/rules/branches/main, rule
   # `required_status_checks`): three contexts, all GitHub Actions (integration 15368). Configuration,
   # not a result of any PR.
+  # Round 2 (after seeing round 1): `allow_skipped: true`. The job "Build & Test Passed or Skipped"
+  # ends `skipped` on PRs that need no build, and GitHub counts a skipped required check as passing.
+  # Round 1 held these as pending, which was our contract's mistake, not the project's.
   required_checks:
+    allow_skipped: true
     checks:
       - { name: "Semantic Pull Request", app_id: 15368 }
       - { name: "Build & Test Passed or Skipped", app_id: 15368 }
-      - { name: "Lint: node-26, ubuntu-latest", app_id: 15368 }
+      # Round 3: the name has a Node version in it, and the sample shows other versions of the same job on
+      # older PRs. A * matches any run of characters, so an upgrade does not break the rule.
+      - { name: "Lint: node-*, ubuntu-latest", app_id: 15368 }
 
   # CONTRIBUTING.md: "If adding a new feature: Add accompanying test case." and "If fixing a bug: ...
   #   Add appropriate test coverage. If not applicable, explain in the PR description why tests are not
@@ -66,9 +73,9 @@ rules:
 - Merged PRs that would have been held (false alarms): **0 of 53 judged (0.0%)**
   - Could not be judged because data was missing: **0**
   - If every one of those had been held: up to **0 of 53** judged
-- Closed, unmerged PRs that would have been held (likely saved review time): **4 of 80 judged (5.0%)**
+- Closed, unmerged PRs that would have been held (likely saved review time): **6 of 80 judged (7.5%)**
   - Could not be judged because data was missing: **1**
-  - If every one of those had been held: up to **5 of 80** judged
+  - If every one of those had been held: up to **7 of 80** judged
 - Waiting for a maintainer's decision (protected paths): merged **0** of 53 judged, closed **0** of 80 judged. These are not holds: the author cannot fix them, and a merged one is not a false alarm.
 - Carrying a warning (rules set to warn): merged **17** of 53 judged, closed **16** of 80 judged. Warnings never hold a PR.
 
@@ -84,12 +91,8 @@ Most common reasons:
 
 | PRs | Rule | Reason |
 | --- | --- | --- |
-| 4 | `required_checks` | Required check "…" failed. Fix the problem and push a new commit. |
-
-- [#24350](https://github.com/vitejs/vite/pull/24350) fix: run user resolveId plugins for CSS &#64;import: Required check "Lint: node-26, ubuntu-latest" failed. Fix the problem and push a new commit.
-- [#24340](https://github.com/vitejs/vite/pull/24340) Serve large dev sourcemaps as external files above 1 MB: Required check "Semantic Pull Request" failed. Fix the problem and push a new commit.
-- [#24235](https://github.com/vitejs/vite/pull/24235) Pull: Required check "Semantic Pull Request" failed. Fix the problem and push a new commit.
-- [#24167](https://github.com/vitejs/vite/pull/24167) Fix environment cleanup when server startup fails: Required check "Semantic Pull Request" failed. Fix the problem and push a new commit.
+| 3 | `required_checks` | Required check "Lint: node-\*, ubuntu-latest" failed. Fix the problem and push a new commit. |
+| 3 | `required_checks` | Required check "Semantic Pull Request" failed. Fix the problem and push a new commit. |
 
 ### Warnings
 
@@ -110,11 +113,11 @@ None.
 
 | Group | Merged | Closed |
 | --- | --- | --- |
-| eligible | 36 | 7 |
-| needs-work | 0 | 4 |
+| eligible | 53 | 32 |
+| needs-work | 0 | 6 |
 | maintainer-review | 0 | 0 |
 | approve-ci | 0 | 0 |
-| checking | 17 | 69 |
+| checking | 0 | 42 |
 | exempt | 0 | 0 |
 | other-base | 0 | 2 |
 | draft | 0 | 2 |
@@ -140,11 +143,7 @@ These did not target today's default branch, so they are not judged (the default
 
 ### Repeated PRs
 
-The same author sent the same title more than once. Each PR is counted on its own above, so one person re-sending a PR counts several times.
-
-| PRs | Title | Which |
-| --- | --- | --- |
-| 2 PRs | fix\(server\): deduplicate watch registrations for out-of-root files \(\#23940\) | [#23949](https://github.com/vitejs/vite/pull/23949), [#23963](https://github.com/vitejs/vite/pull/23963) |
+1 group of PRs was sent more than once (same author, same title), 2 PRs in all. Each PR is counted on its own above, so one person re-sending a PR counts several times.
 
 ## Why PRs were checking
 
@@ -152,15 +151,13 @@ The same author sent the same title more than once. Each PR is counted on its ow
 
 | PRs | Kind | Rule | Reason |
 | --- | --- | --- | --- |
-| 24 | pending | `required_checks` | The required check "…" was skipped, so it didn't run. Ask a maintainer if it should be allowed to skip. |
-| 18 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…". Still running: "…". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish. |
-| 16 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…", "…". If checks never start, push a new commit or ask a maintainer. |
-| 12 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…". If checks never start, push a new commit or ask a maintainer. |
-| 10 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…". The required check "…" was skipped, so it didn't run. Ask a maintainer if it should be allowed to skip. If checks never start, push a new commit or ask a maintainer. |
-| 2 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…", "…". Still running: "…". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish. |
-| 2 | pending | `required_checks` | Still running: "…". Wait for the checks to finish. |
+| 27 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "Build &amp; Test Passed or Skipped". Still running: "Lint: node-\*, ubuntu-latest". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish. |
+| 6 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "Build &amp; Test Passed or Skipped", "Lint: node-\*, ubuntu-latest". If checks never start, push a new commit or ask a maintainer. |
+| 3 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "Build &amp; Test Passed or Skipped". Still running: "Semantic Pull Request", "Lint: node-\*, ubuntu-latest". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish. |
+| 3 | pending | `required_checks` | Still running: "Lint: node-\*, ubuntu-latest". Wait for the checks to finish. |
 | 1 | missing data | `required_checks` | GitHub returned no CI results for the final commit. Either no CI ran, or GitHub no longer keeps results this old, and the two cannot be told apart. |
-| 1 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "…". Still running: "…", "…". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish. |
+| 1 | pending | `required_checks` | No result yet from the expected CI app on the latest commit for: "Build &amp; Test Passed or Skipped". If checks never start, push a new commit or ask a maintainer. |
+| 1 | pending | `required_checks` | Still running: "Build &amp; Test Passed or Skipped", "Lint: node-\*, ubuntu-latest". Wait for the checks to finish. |
 
 ## How to read this
 
@@ -181,7 +178,7 @@ The same author sent the same title more than once. Each PR is counted on its ow
 
 ## Cost of this run
 
-- Requests: 289 (2 answered "not modified", 0 reused from the GraphQL cache)
-- GraphQL points: unknown (a limit window reset during the run)
-- REST points: 273
+- Requests: 277 (274 answered "not modified", 12 reused from the GraphQL cache)
+- GraphQL points: 0
+- REST points: 1
 - Search points: unknown (a limit window reset during the run)

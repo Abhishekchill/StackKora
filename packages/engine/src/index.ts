@@ -1,5 +1,5 @@
 export { OVERRIDE_LABEL, decide, evaluate, type Decision, type Status } from './decision.ts';
-export { diagnose, type DoctorInput, type DoctorPr, type DoctorRun, type DoctorStatus, type Finding } from './doctor.ts';
+export { diagnose, versionedPattern, type DoctorInput, type DoctorPr, type DoctorRun, type DoctorStatus, type Finding } from './doctor.ts';
 export { MAX_CONTRACT_BYTES, parseContractText } from './contractText.ts';
 export { parseContract, type Contract, type ContractResult, type Level, type Levels } from './contract.ts';
 export {
@@ -14,6 +14,7 @@ export {
   type PullRequestFacts,
   type WorkflowRun,
 } from './facts.ts';
+export { matchesName } from './names.ts';
 export { matchesAny, matchesPath } from './paths.ts';
 export { queue, type QueueEntry, type QueuePlace, type QueueResult, type QueueState } from './queue.ts';
 export { count, listSome, quote, quoteSome } from './quote.ts';

@@ -1,4 +1,5 @@
 import { parseContract, type Contract } from './contract.ts';
+import { matchesName } from './names.ts';
 import { matchesAny, matchesPath } from './paths.ts';
 import { count, listSome, quote } from './quote.ts';
 
@@ -24,7 +25,8 @@ export type DoctorInput = {
 
 export type Finding = {
   area: 'checks' | 'labels' | 'paths';
-  level: 'ok' | 'problem' | 'unknown';
+  /** `advice` is not a failure: something that will break later, or could be better. */
+  level: 'ok' | 'problem' | 'unknown' | 'advice';
   /** Where in the contract, for example `rules.required_checks "Lint"`. */
   where: string;
   message: string;
@@ -91,6 +93,44 @@ const yamlList = (items: readonly string[]) => `[${items.map(yaml).join(', ')}]`
 /** The trusted spelling of a creator in a fix: only names that look like a GitHub login. */
 const safeLogins = (logins: Iterable<string>) => [...new Set([...logins].filter((l) => LOGIN.test(l)))].sort();
 
+const isDigit = (c: string) => c >= '0' && c <= '9';
+const isLetter = (c: string) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+
+/**
+ * The name with every version number (`26`, `22.x`, `3.12`, `24.04`) replaced by `*`, or null if it has
+ * none or already has a `*`. A number between two letters (`e2e`, `i18n`, `k8s`) is part of a word.
+ */
+export function versionedPattern(name: string): string | null {
+  if (name.includes('*')) return null;
+  let out = '';
+  let found = false;
+  let i = 0;
+  while (i < name.length) {
+    const c = name.charAt(i);
+    if (!isDigit(c)) {
+      out += c;
+      i++;
+      continue;
+    }
+    let end = i;
+    while (isDigit(name.charAt(end))) end++;
+    for (;;) {
+      const next = name.charAt(end + 1);
+      if (name.charAt(end) === '.' && (isDigit(next) || (next === 'x' && !isLetter(name.charAt(end + 2))))) {
+        end += 2;
+        while (isDigit(name.charAt(end))) end++;
+      } else break;
+    }
+    if (isLetter(name.charAt(i - 1)) && isLetter(name.charAt(end))) out += name.slice(i, end);
+    else {
+      out += '*';
+      found = true;
+    }
+    i = end;
+  }
+  return found ? out : null;
+}
+
 function checkFindings(input: DoctorInput): Finding[] {
   const rule = input.contract.rules.required_checks;
   if (rule === null || rule.checks.length === 0) return [];
@@ -113,8 +153,11 @@ function checkFindings(input: DoctorInput): Finding[] {
     for (const r of pr.runs) runNames.set(r.name, (runNames.get(r.name) ?? new Set()).add(r.appId));
     for (const s of pr.statuses) statusNames.set(s.context, [...(statusNames.get(s.context) ?? []), s]);
   }
+  /** The apps that made a check run whose name fits `pattern` (a name without * fits only itself). */
+  const appsFor = (pattern: string) => new Set([...runNames].filter(([n]) => matchesName(pattern, n)).flatMap(([, apps]) => [...apps]));
+  const statusesFor = (pattern: string) => [...statusNames].filter(([n]) => matchesName(pattern, n)).flatMap(([, list]) => list);
 
-  return rule.checks.map((check, i): Finding => {
+  const checkFinding = (check: Check, i: number): Finding => {
     const where = `rules.required_checks.checks[${i}] ${quote(check.name)}`;
     const name = yaml(check.name);
     const relevant = withCi.filter((pr) => appliesTo(check, rule.when_paths, pr));
@@ -138,9 +181,9 @@ function checkFindings(input: DoctorInput): Finding[] {
     };
 
     if (check.status) {
-      const seen = relevant.map((pr) => ({ pr, made: pr.statuses.filter((s) => s.context === check.name) })).filter((x) => x.made.length > 0);
+      const seen = relevant.map((pr) => ({ pr, made: pr.statuses.filter((s) => matchesName(check.name, s.context)) })).filter((x) => x.made.length > 0);
       if (seen.length === 0) {
-        const asRun = [...(runNames.get(check.name) ?? [])];
+        const asRun = [...appsFor(check.name)];
         if (asRun.length > 0) {
           return {
             area: 'checks',
@@ -173,11 +216,11 @@ function checkFindings(input: DoctorInput): Finding[] {
       return okFinding(where, `commit status, seen on ${good.length} of ${relevant.length} PRs that have CI results.`);
     }
 
-    // A check run: matched by name and app id.
-    const exact = relevant.map((pr) => ({ pr, mine: pr.runs.filter((r) => r.name === check.name && r.appId === check.app_id) }));
+    // A check run: matched by name (a name with * stands for several) and app id.
+    const exact = relevant.map((pr) => ({ pr, mine: pr.runs.filter((r) => matchesName(check.name, r.name) && r.appId === check.app_id) }));
     const present = exact.filter((x) => x.mine.length > 0);
     if (present.length === 0) {
-      const apps = [...(runNames.get(check.name) ?? [])].filter((id) => id !== check.app_id);
+      const apps = [...appsFor(check.name)].filter((id) => id !== check.app_id);
       if (apps.length > 0) {
         return {
           area: 'checks',
@@ -187,8 +230,8 @@ function checkFindings(input: DoctorInput): Finding[] {
           fix: apps.length === 1 ? `Write it as { name: ${name}, app_id: ${apps[0]} }.` : `Set app_id to the CI you mean (seen: ${apps.join(', ')}).`,
         };
       }
-      const asStatus = statusNames.get(check.name);
-      if (asStatus !== undefined) {
+      const asStatus = statusesFor(check.name);
+      if (asStatus.length > 0) {
         const logins = safeLogins(asStatus.flatMap((s) => (s.creator === null ? [] : [s.creator.login])));
         const makers = [...new Set(asStatus.map((s) => s.creator?.login ?? '(deleted account)'))];
         return {
@@ -202,10 +245,15 @@ function checkFindings(input: DoctorInput): Finding[] {
       return notSeen();
     }
 
-    const latest = (mine: readonly DoctorRun[]) => mine.reduce((a, b) => (b.id > a.id ? b : a));
-    const skipped = present.filter((x) => latest(x.mine).conclusion === 'skipped');
+    // For each different name only the latest run counts; a PR counts as skipped if any of them was.
+    const wasSkipped = (mine: readonly DoctorRun[]) => {
+      const latest = new Map<string, DoctorRun>();
+      for (const r of mine) if (r.id > (latest.get(r.name)?.id ?? -1)) latest.set(r.name, r);
+      return [...latest.values()].some((r) => r.conclusion === 'skipped');
+    };
+    const skipped = present.filter((x) => wasSkipped(x.mine));
     const missing = exact.filter((x) => x.mine.length === 0);
-    const ranPrs = present.filter((x) => latest(x.mine).conclusion !== 'skipped').map((x) => x.pr);
+    const ranPrs = present.filter((x) => !wasSkipped(x.mine)).map((x) => x.pr);
 
     if (!rule.allow_skipped && often(skipped.length, present.length)) {
       const paths = separating(ranPrs, skipped.map((x) => x.pr));
@@ -228,6 +276,23 @@ function checkFindings(input: DoctorInput): Finding[] {
       };
     }
     return okFinding(where, `seen on ${present.length} of ${relevant.length} PRs that have CI results (${appName(check.app_id ?? 0)}).`);
+  };
+
+  return rule.checks.flatMap((check, i): Finding[] => {
+    const main = checkFinding(check, i);
+    const versioned = versionedPattern(check.name);
+    if (versioned === null) return [main];
+    const others = [...(check.status ? statusNames : runNames).keys()].filter((n) => n !== check.name && matchesName(versioned, n));
+    return [
+      main,
+      {
+        area: 'checks',
+        level: 'advice',
+        where: main.where,
+        message: `${quote(check.name)} looks versioned. When the project upgrades, the name changes and every PR would wait for a check that no longer exists.${others.length > 0 ? ` Also seen as ${listSome(others.map(quote))}.` : ''}`,
+        fix: `Write it as ${yaml(versioned)} (a * matches any run of characters).`,
+      },
+    ];
   });
 }
 

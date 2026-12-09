@@ -1,0 +1,40 @@
+# Round 3 of the vite test (round 2 plus a * in the Lint check name). NOT held-out: the contract was changed after round 1 was seen (see below).
+version: 1
+mode: observe
+rules:
+  # OFF. The only text is "Ideally, you should open a suggestion issue first, and have it approved
+  # before working on it." That is advice, not a rule, and the `contribution welcome` label is not
+  # documented as an approval. Treating advice as a hard requirement would hold PRs the maintainers
+  # accept in practice (this is what the backtest of other projects taught us).
+  accepted_issue: off
+
+  # No size limit is stated.
+  size: off
+
+  # No protected path is named.
+  protected_paths: off
+
+  # The branch ruleset for `main` (GET /repos/vitejs/vite/rules/branches/main, rule
+  # `required_status_checks`): three contexts, all GitHub Actions (integration 15368). Configuration,
+  # not a result of any PR.
+  # Round 2 (after seeing round 1): `allow_skipped: true`. The job "Build & Test Passed or Skipped"
+  # ends `skipped` on PRs that need no build, and GitHub counts a skipped required check as passing.
+  # Round 1 held these as pending, which was our contract's mistake, not the project's.
+  required_checks:
+    allow_skipped: true
+    checks:
+      - { name: "Semantic Pull Request", app_id: 15368 }
+      - { name: "Build & Test Passed or Skipped", app_id: 15368 }
+      # Round 3: the name has a Node version in it, and the sample shows other versions of the same job on
+      # older PRs. A * matches any run of characters, so an upgrade does not break the rule.
+      - { name: "Lint: node-*, ubuntu-latest", app_id: 15368 }
+
+  # CONTRIBUTING.md: "If adding a new feature: Add accompanying test case." and "If fixing a bug: ...
+  #   Add appropriate test coverage. If not applicable, explain in the PR description why tests are not
+  #   included." (The explanation cannot be checked, so a bug fix without tests counts as a hold.)
+  tests_changed: on
+
+  # CONTRIBUTING.md asks for two principles about AI but gives no marker line to look for.
+  ai_disclosure: off
+
+  competing_pr: off

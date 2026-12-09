@@ -1,4 +1,5 @@
 import type { CheckRun, CommitStatus, PullRequestFacts } from '../facts.ts';
+import { matchesName } from '../names.ts';
 import { matchesAny } from '../paths.ts';
 import { quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
@@ -17,6 +18,12 @@ function stateOfStatus(latest: CommitStatus | undefined): State {
   if (!latest) return 'missing';
   if (latest.state === 'success') return 'ok';
   return latest.state === 'pending' ? 'running' : 'failed';
+}
+
+/** The state of a check that stands for several results: the worst one, or missing if there is none. */
+function worst(states: readonly State[]): State {
+  for (const s of ['failed', 'action', 'running', 'skipped'] as const) if (states.includes(s)) return s;
+  return states.length === 0 ? 'missing' : 'ok';
 }
 
 /** A creator we trust: one of `creators` if the contract lists some, otherwise any User account (not a Bot, not deleted). */
@@ -85,24 +92,28 @@ export function checkRequiredChecks(settings: Settings<'required_checks'>, facts
 
     const checks = required.map((check) => {
       const { name } = check;
+      // A name with * stands for several (a version matrix): the latest result of each different name
+      // that fits counts, and all of them must pass.
       if (!check.status) {
-        let latest: CheckRun | undefined;
+        const latest = new Map<string, CheckRun>();
         for (const run of current) {
-          if (run.name === name && run.appId === check.app_id && (!latest || run.id > latest.id)) latest = run;
+          const best = latest.get(run.name);
+          if (run.appId === check.app_id && matchesName(name, run.name) && (!best || run.id > best.id)) latest.set(run.name, run);
         }
-        return { name, kind: 'run' as const, state: stateOf(latest, allowSkipped) };
+        return { name, kind: 'run' as const, state: worst([...latest.values()].map((r) => stateOf(r, allowSkipped))) };
       }
       // Of the statuses with this name from a creator we trust, the highest id is the current one.
-      let latest: CommitStatus | undefined;
+      const latest = new Map<string, CommitStatus>();
       for (const s of currentStatuses) {
-        if (s.context !== name) continue;
+        if (!matchesName(name, s.context)) continue;
         if (!trusted(s, check.creators)) {
           ignored.set(name, [...(ignored.get(name) ?? []), s.creator?.login ?? '(deleted account)']);
           continue;
         }
-        if (!latest || s.id > latest.id) latest = s;
+        const best = latest.get(s.context);
+        if (!best || s.id > best.id) latest.set(s.context, s);
       }
-      return { name, kind: 'status' as const, state: stateOfStatus(latest) };
+      return { name, kind: 'status' as const, state: worst([...latest.values()].map(stateOfStatus)) };
     });
     const named = (pick: (state: State) => boolean, kind?: 'run' | 'status') =>
       checks.filter((c) => pick(c.state) && (kind === undefined || c.kind === kind)).map((c) => c.name);

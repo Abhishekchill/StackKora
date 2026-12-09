@@ -8,13 +8,13 @@ Read it before planning any work. It is the source of truth for scope.
 
 ## Current status
 
-- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 263 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) has not started: it needs the owner's go-ahead and the trial agreement from 3 maintainers. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
+- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 266 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) has not started: it needs the owner's go-ahead and the trial agreement from 3 maintainers. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
 - Decided on 8 December 2026: no AI-written questions in the first release; limit
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
   rules (done), 4 combining rules into a decision
   (done), 5 the queue (done), 6 the CLI: `validate` (done), then `backtest` in three steps: (1) GitHub client
-  with disk cache and rate limits (done), (2) rebuilding facts as of the merge time (done), (3) classification, report, `--dry-run` and `--no-exemptions` (done; first fastify run done). Then general settings (decision 18): `required_checks.when_paths`, `tests_changed.source_paths`, `size.ignore`, status `maintainer-review` (done); `accepted_issue.required_when` and the `--seen` flag added; fastify rerun and eslint done; eslint rewritten from its website rules; `required_when.title_prefixes` and commit-status checks (decision 21) added; mui/material-ui held-out contract (real status names from its branch ruleset) waits for the owner's OK. Then per-rule `level: hold | warn` (decision 22; `tests_changed` defaults to warn); vite and home-assistant held-out runs and `docs/BACKTEST-SUMMARY.md` (done). Last item: `stackkora doctor` (decision 23, done; it catches both first-contract mistakes on vite and home-assistant). The database
+  with disk cache and rate limits (done), (2) rebuilding facts as of the merge time (done), (3) classification, report, `--dry-run` and `--no-exemptions` (done; first fastify run done). Then general settings (decision 18): `required_checks.when_paths`, `tests_changed.source_paths`, `size.ignore`, status `maintainer-review` (done); `accepted_issue.required_when` and the `--seen` flag added; fastify rerun and eslint done; eslint rewritten from its website rules; `required_when.title_prefixes` and commit-status checks (decision 21) added; mui/material-ui held-out contract (real status names from its branch ruleset) waits for the owner's OK. Then per-rule `level: hold | warn` (decision 22; `tests_changed` defaults to warn); vite and home-assistant held-out runs and `docs/BACKTEST-SUMMARY.md` (done). Last item: `stackkora doctor` (decision 23, done; it catches both first-contract mistakes on vite and home-assistant). Then reports with no per-PR detail and `--private-details` (decision 24), `*` in check names and doctor advice for versioned names (decision 25). The database
   starts Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in
@@ -78,8 +78,9 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
   files of a public repository, and prints the exact fix for each problem (exit 0 none, 1 problems or invalid
   contract, 2 could not run). Read-only.
 - `pnpm stackkora backtest owner/repo --contract <file> [--limit N] [--since DATE] [--out FILE]
-  [--force] [--dry-run] [--no-exemptions] [--seen]` judges past PRs of a public repository and writes a
-  Markdown report. Needs `GITHUB_TOKEN` (or `gh auth token`). Read-only.
+  [--force] [--dry-run] [--no-exemptions] [--seen] [--private-details]` judges past PRs of a public repository and writes a
+  Markdown report with totals and reasons only (no PR, author or title). `--private-details` also writes the per-PR
+  lists to `interviews/` (gitignored; refuses otherwise). Never publish those. Needs `GITHUB_TOKEN` (or `gh auth token`). Read-only.
 
 There is no server yet. TypeScript stays on 6.0 until typescript-eslint
 supports 7.

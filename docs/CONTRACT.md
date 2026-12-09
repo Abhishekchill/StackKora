@@ -130,6 +130,20 @@ With `when_paths`, a PR that changes none of those paths does not need the check
 and the rule passes with "No required check applies to the files this PR changes."
 If the list of changed files cannot be read, the result is "unknown", never a pass.
 
+### Names with `*` (a version matrix)
+
+CI job names often carry a version (`Lint: node-26, ubuntu-latest`), so an upgrade renames the job
+and every PR would wait for a check that no longer exists. In a check name, `*` stands for any run
+of characters (none, one or many; slashes and spaces too), and nothing else is special: no `?`, no
+regular expressions. Capitals matter. `"Lint: node-*, ubuntu-latest"` matches `Lint: node-24, ubuntu-latest`
+and `Lint: node-26, ubuntu-latest`. A name that is only `*` is refused: it would match every check.
+The same works for a commit status (`ci/circleci: test_*`), and `when_paths`, `creators` and `app_id` apply as before.
+
+A pattern stands for every **different** name it matches on the PR's latest commit: the latest result
+of each counts, and **all** of them must pass (a failure outranks a running one, which outranks a skipped
+one, which is pending unless `allow_skipped`). None matching is pending, "No result yet". If you only
+need one job of a matrix to pass, name that job.
+
 ### Commit statuses (`status: true`)
 
 CircleCI, Jenkins and others report a *commit status* (`ci/circleci: test_unit`), not a
@@ -269,6 +283,15 @@ The description must contain a line starting with the marker (default
   `AI use: N/A` pass.
 - With several marker lines, one real answer is enough.
 
+## What a backtest report shows, and what it does not
+
+A report has totals and reasons only: it names **no** PR number, title or author, because it may be
+published. The reasons are grouped, and the check names in a required-check reason are shown as written in
+the contract (`Required check "Lint: node-*" failed`). Text from a PR (file names, branch names) never appears.
+`--private-details` also writes every held, warned, waiting and checking PR, with links and titles, and the
+repeated PRs, to `interviews/<owner>-<repo>-details.md`. That folder must be in `.gitignore`: the command
+refuses to run otherwise. Do not publish that file.
+
 ## Check a contract before using it (`stackkora doctor`)
 
 ```
@@ -287,6 +310,10 @@ public repositories only. It reports, each with the exact fix:
   "Often" means at least 2 PRs and at least a quarter of them.
 - **Labels** in `accepted_issue` that do not exist in the repository.
 - **Path patterns you wrote** (not the defaults) that match no file, and a `vouched_file` that is not there.
+
+- **Names that look versioned** (`Lint: node-26`, `test (22.x)`): an `[advice]` finding, not a problem, with the
+  name written with `*` (`Lint: node-*`), and the other versions seen if there are any. A number between two
+  letters (`e2e`, `k8s`) is not a version.
 
 What it cannot tell is reported as `[unknown]`, never as ok: no recent PR has CI results, none touched
 the paths a check is limited to, more than 500 labels, or a repository too large for GitHub to list

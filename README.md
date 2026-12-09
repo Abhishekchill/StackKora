@@ -1,8 +1,13 @@
 # StackKora
 
+StackKora checks outside pull requests against a project's own written rules, and gives maintainers
+a short, fair queue of the ones worth reviewing.
+
 **Early development. The GitHub App does not exist yet.** What exists today is a command-line
 tool that tries a set of rules on a public repository's past pull requests, so a maintainer can
 see what the rules would have done before anything is switched on.
+
+Feedback: [GitHub Discussions](https://github.com/Abhishekchill/StackKora/discussions).
 
 ## The problem
 
@@ -45,11 +50,15 @@ human.
 
 | Project | Status of the run | False alarms | Closed held | Notes |
 | --- | --- | --- | --- | --- |
-| fastify | seen, rules tuned twice | 0 of 31 (0%) | 5 of 83 (6%) | first rules: 3 of 32 and 18 of 83 |
+| fastify | seen, rules tuned twice | 0 of 34 (0%) | 5 of 83 (6%) | first rules: 3 of 32 and 18 of 83 |
 | eslint | seen, rules tuned four times | 3 of 63 (4.8%) | 7 of 79 (8.9%) | first rules: 35 of 63 (56%) |
 | material-ui | held-out first run, now seen | 0 of 34 (0%) | 7 of 30 (23%) | first run: 8 of 34 (24%) |
-| vite | held-out | 0 of 53 (0%) | 4 of 80 (5%) | 62 of the 80 closed had no CI result to judge |
+| vite | held-out first run, now seen | 0 of 53 (0%) | 6 of 80 (7.5%) | first run: 4 of 80; 42 of the 80 closed still have no CI result to judge |
 | home-assistant | held-out; the first run judged nothing | 0 of 82 (0%) | 4 of 22 (18%) | numbers are from a second, seen run |
+
+Maintainers of these projects: if you'd like your project removed or corrected, open an issue.
+The reports in [backtests/](backtests/) name no individual pull request, author or title: only totals
+and reasons.
 
 What to take from it, honestly:
 
@@ -78,14 +87,16 @@ Write a rules file, for example:
 version: 1
 mode: observe
 rules:
-  accepted_issue:
+  accepted_issue:          # a new feature needs an accepted issue; a bug fix does not
     label: accepted
+    required_when:
+      title_prefixes: ["feat"]
   size:
     max_files: 20
     max_lines: 600
-  required_checks:
-    - Lint
-    - Test
+  required_checks:         # a * matches any run of characters, so a version bump
+    - Lint                 # in the name does not break the rule
+    - "Test: node-*"
 ```
 
 Then, in this order:
@@ -98,7 +109,9 @@ pnpm stackkora backtest owner/repo --contract stackkora.yml --limit 100 # writes
 ```
 
 If most PRs could not be judged, the report says so at the top: run `doctor` and fix the rules
-first. All settings are in [docs/CONTRACT.md](docs/CONTRACT.md).
+first. The report names no individual PR. To get one for your own use, add `--private-details`:
+it writes every held, warned and waiting PR to `interviews/` (which must be gitignored). All settings are in
+[docs/CONTRACT.md](docs/CONTRACT.md).
 
 ## Rules that never change
 

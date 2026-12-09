@@ -77,6 +77,7 @@ function setup(opts: Setup = {}) {
       return client as unknown as Client;
     },
     exists: (path) => existsSync(path) || written.has(path),
+    gitIgnores: () => true,
     writeReport: (path, text) => void written.set(path, text),
   };
   return { deps, calls, queries, written, made: () => made, token: () => tokenSeen };
@@ -300,13 +301,98 @@ describe('a real run (with a fake GitHub)', () => {
     expect(r.err.join('\n')).not.toMatch(/\n\s+at /);
   });
 
-  it('treats text an outsider wrote as text in the report', async () => {
+  it('treats text an outsider wrote as text, in the private details; the public report has none of it', async () => {
     const s = setup({ merged: [raw(1, { title: '[click](http://evil.example) @maintainer <img src=x>' })] });
-    await bt(['o/r', '--contract', contract()], s);
+    await bt(['o/r', '--contract', contract(), '--private-details'], s);
+    const details = s.written.get('interviews/o-r-details.md') ?? '';
+    expect(details).not.toContain('[click](');
+    expect(details).not.toContain('<img');
+    expect(details).toContain('&#64;maintainer');
     const report = s.written.get('stackkora-backtest-o-r.md') ?? '';
-    expect(report).not.toContain('[click](');
-    expect(report).not.toContain('<img');
-    expect(report).toContain('&#64;maintainer');
+    expect(report).not.toContain('click');
+    expect(report).not.toContain('maintainer</');
+  });
+});
+
+describe('--private-details', () => {
+  const contract = () => file('pd.yml', CONTRACT);
+  const items = () => setup({ merged: [withIssue(1), raw(2, { title: 'SECRET-TITLE one' })], closed: [raw(4, { title: 'SECRET-TITLE two' })] });
+
+  it('is listed in the usage, and says where the file goes', () => {
+    expect(BACKTEST_USAGE.join('\n')).toMatch(/--private-details[^\n]*interviews\//);
+  });
+
+  it('without it, no per-PR detail is written anywhere, and the report names no PR', async () => {
+    const s = items();
+    const r = await bt(['o/r', '--contract', contract()], s);
+    expect(r.code).toBe(0);
+    expect([...s.written.keys()]).toEqual(['stackkora-backtest-o-r.md']);
+    expect(s.written.get('stackkora-backtest-o-r.md')).not.toContain('SECRET-TITLE');
+    expect(s.written.get('stackkora-backtest-o-r.md')).not.toContain('/pull/');
+    expect(r.out.join('\n')).not.toContain('SECRET-TITLE');
+    expect(r.out.join('\n')).not.toContain('interviews/');
+  });
+
+  it('with it, writes the per-PR detail to interviews/, and keeps it out of the report and the terminal', async () => {
+    const s = items();
+    const r = await bt(['o/r', '--contract', contract(), '--private-details'], s);
+    expect(r.code).toBe(0);
+    expect([...s.written.keys()].sort()).toEqual(['interviews/o-r-details.md', 'stackkora-backtest-o-r.md']);
+    const details = s.written.get('interviews/o-r-details.md') ?? '';
+    expect(details).toContain('# PRIVATE: per-PR detail for o/r');
+    expect(details).toContain('SECRET-TITLE one');
+    expect(details).toContain('https://github.com/o/r/pull/2');
+    expect(s.written.get('stackkora-backtest-o-r.md')).not.toContain('SECRET-TITLE');
+    expect(r.out.join('\n')).not.toContain('SECRET-TITLE');
+    expect(r.out.join('\n')).toMatch(/Per-PR details \(private, never commit\): interviews\/o-r-details\.md/);
+  });
+
+  it('the details file is always under interviews/, whatever --out says', async () => {
+    const s = items();
+    await bt(['o/r', '--contract', contract(), '--private-details', '--out', join(dir, 'elsewhere.md')], s);
+    expect(s.written.has('interviews/o-r-details.md')).toBe(true);
+    expect(s.written.get(join(dir, 'elsewhere.md'))).not.toContain('SECRET-TITLE');
+  });
+
+  it('refuses, before reading anything, when interviews/ is not ignored by git', async () => {
+    const s = items();
+    s.deps.gitIgnores = () => false;
+    const r = await bt(['o/r', '--contract', contract(), '--private-details'], s);
+    expect(r.code).toBe(2);
+    expect(r.err.join('\n')).toMatch(/interviews\/ is not in \.gitignore/);
+    expect(s.made()).toBe(0);
+    expect(s.written.size).toBe(0);
+  });
+
+  it('outside a git repository (unknown) it goes ahead', async () => {
+    const s = items();
+    s.deps.gitIgnores = () => null;
+    expect((await bt(['o/r', '--contract', contract(), '--private-details'], s)).code).toBe(0);
+  });
+
+  it('refuses to overwrite an existing details file without --force, before spending a request', async () => {
+    const s = items();
+    s.written.set('interviews/o-r-details.md', 'old');
+    const r = await bt(['o/r', '--contract', contract(), '--private-details'], s);
+    expect(r.code).toBe(2);
+    expect(r.err.join('\n')).toContain('interviews/o-r-details.md already exists');
+    expect(s.made()).toBe(0);
+    expect(s.written.get('interviews/o-r-details.md')).toBe('old');
+  });
+
+  it('--force overwrites both', async () => {
+    const s = items();
+    s.written.set('interviews/o-r-details.md', 'old');
+    expect((await bt(['o/r', '--contract', contract(), '--private-details', '--force'], s)).code).toBe(0);
+    expect(s.written.get('interviews/o-r-details.md')).toContain('PRIVATE');
+  });
+
+  it('--dry-run says where the details would go, and writes nothing', async () => {
+    const s = items();
+    const r = await bt(['o/r', '--contract', contract(), '--private-details', '--dry-run'], s);
+    expect(r.code).toBe(0);
+    expect(r.out.join('\n')).toContain('interviews/o-r-details.md');
+    expect(s.written.size).toBe(0);
   });
 });
 

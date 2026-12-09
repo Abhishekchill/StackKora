@@ -104,7 +104,10 @@ const titlePrefix = z.custom<string>(
 const titlePrefixes = () =>
   z.array(titlePrefix, { error: 'must be a list of title prefixes.' }).min(1, { error: 'needs at least one prefix.' }).max(20, { error: 'has at most 20 prefixes.' }).nullable().default(null);
 
-const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.');
+// "*" in a check name stands for any run of characters, because CI names change with version upgrades.
+const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.').refine((v) => [...v].some((c) => c !== '*'), {
+  error: 'must not be only "*", which would match every check.',
+});
 
 const login = z.custom<string>(
   (v) => typeof v === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/.test(v),

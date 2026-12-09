@@ -11,11 +11,16 @@ needed a human. Held means a rule failed. Missing data is counted separately, ne
 
 | Project | Status | False alarms (merged held) | Closed unmerged held | Notes |
 | --- | --- | --- | --- | --- |
-| fastify | seen, contract tuned twice | 0 of 31 (0%) | 5 of 83 (6%) | final contract; first contract: 3 of 32 and 18 of 83 |
+| fastify | seen, contract tuned twice | 0 of 34 (0%) | 5 of 83 (6%) | final contract; first contract: 3 of 32 and 18 of 83 |
 | eslint | seen, contract tuned four times | 3 of 63 (4.8%) | 7 of 79 (8.9%), 1 unreadable | first contract: 35 of 63 (56%) and 52 of 79 (66%) |
 | material-ui | held-out first run, now seen | 0 of 34 (0%) | 7 of 30 (23%), 5 unreadable | first run: 8 of 34 (24%) and 9 of 30 (30%) |
-| vite | held-out | 0 of 53 (0%) | 4 of 80 (5%) | 62 of the 80 closed never had a CI result to judge |
+| vite | held-out first run, now seen | 0 of 53 (0%) | 6 of 80 (7.5%) | first run: 4 of 80. A `*` in the Lint check name (round 3) matched older Node versions and found 2 more failures; 42 of the 80 closed still have no CI result to judge |
 | home-assistant | held-out, round 1 was useless | 0 of 82 (0%) | 4 of 22 (18%) | round 1 judged nothing (contract error); numbers are from round 2, which is seen |
+
+The reports in `backtests/` are the final run of each project, regenerated from the cache: they hold
+totals and reasons only and name no PR, author or title. The reports of earlier rounds listed individual
+PRs and were removed from the tree; the first-run numbers quoted here come from them. A rerun also moves the
+sample a little (fastify: 31 merged PRs judged then, 34 now), because the most recently updated PRs change.
 
 Material-ui and the second round of home-assistant and vite are **not** held-out: the contract was
 changed after results were seen. Only each project's first run is a held-out test, and that is
