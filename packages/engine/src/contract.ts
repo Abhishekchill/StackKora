@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { quote } from './quote.ts';
+
+const SUPPORTED_VERSION = 1;
 
 // The app id of GitHub Actions. A plain check name in the contract means "from GitHub Actions".
 const GITHUB_ACTIONS_APP_ID = 15368;
@@ -96,7 +99,7 @@ const login = z.custom<string>(
 );
 
 const contractSchema = z.strictObject({
-  version: z.literal(1, { error: 'must be the number 1.' }),
+  version: z.literal(SUPPORTED_VERSION, { error: `must be the number ${SUPPORTED_VERSION}.` }),
   mode: z.enum(['observe', 'enforce'], { error: 'must be "observe" or "enforce".' }).default('observe'),
   review_slots: whole(1, 100).default(5),
   exempt: z
@@ -139,9 +142,6 @@ export type Contract = z.output<typeof contractSchema>;
 
 export type ContractResult = { ok: true; contract: Contract } | { ok: false; errors: string[] };
 
-/** Setting names come from a file anyone can propose a change to, so keep them short and quoted. */
-const quote = (key: string) => JSON.stringify(key.length > 40 ? `${key.slice(0, 40)}…` : key);
-
 /**
  * Checks a contract that was already read from YAML. Reports every problem in
  * plain words, each starting with where it is, such as "rules.size.max_files: ...".
@@ -149,6 +149,15 @@ const quote = (key: string) => JSON.stringify(key.length > 40 ? `${key.slice(0, 
 export function parseContract(input: unknown): ContractResult {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     return { ok: false, errors: ['The contract must be a set of settings, such as "version: 1".'] };
+  }
+  const { version } = input as { version?: unknown };
+  if (typeof version === 'number' && Number.isInteger(version) && version > SUPPORTED_VERSION) {
+    return {
+      ok: false,
+      errors: [
+        `This file uses contract version ${version}, but this StackKora supports version ${SUPPORTED_VERSION}. Update StackKora or use version ${SUPPORTED_VERSION}.`,
+      ],
+    };
   }
   const result = contractSchema.safeParse(input);
   if (result.success) return { ok: true, contract: result.data };

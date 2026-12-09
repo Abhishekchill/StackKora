@@ -66,8 +66,14 @@ describe('top level', () => {
     expect(errors(input)).toEqual(['The contract must be a set of settings, such as "version: 1".']);
   });
 
-  test.each([undefined, 2, '1', 0])('version %j is rejected', (version) => {
+  test.each([undefined, '1', 0, 1.5, -1, null])('version %j is rejected', (version) => {
     expect(errors({ version })).toEqual(['version: must be the number 1.']);
+  });
+
+  test.each([2, 3, 99])('a newer contract version (%j) gets one clear error and nothing else', (version) => {
+    expect(errors({ version, mode: 'nonsense', some_new_setting: true })).toEqual([
+      `This file uses contract version ${version}, but this StackKora supports version 1. Update StackKora or use version 1.`,
+    ]);
   });
 
   test('an unknown setting is an error, so typos do not pass silently', () => {

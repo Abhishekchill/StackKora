@@ -3,6 +3,8 @@
 `.github/stackkora.yml`, read **only from the default branch**. A PR cannot
 change its own rules. Every setting is optional except `version`. Unknown
 settings are errors, so a typo is reported instead of ignored.
+A file with a newer `version` than this StackKora supports gets one error telling
+the author to update StackKora or use the supported version.
 
 The engine checks a contract that has already been read from YAML
 (`parseContract` in `packages/engine/src/contract.ts`). Reading the file and
