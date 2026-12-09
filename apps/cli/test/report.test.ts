@@ -4,7 +4,7 @@ import { describeRules, md, renderReport, summarize, type ReportInput } from '..
 import { contractOf } from './helpers.ts';
 
 let counter = 0;
-const item = (kind: Kind, group: Group, extra: Partial<Judged> = {}): Judged => ({ kind, number: ++counter, title: `PR ${counter}`, author: `user-${counter}`, group, reasons: [], keys: [], missingData: false, ...extra });
+const item = (kind: Kind, group: Group, extra: Partial<Judged> = {}): Judged => ({ kind, number: ++counter, title: `PR ${counter}`, author: `user-${counter}`, group, reasons: [], keys: [], warnings: [], missingData: false, ...extra });
 const fail = (text = 'The PR does not close any issue.', rule = 'accepted_issue') => ({ reasons: [text], keys: [{ rule, verdict: 'fail', text }] });
 
 const base = (items: Judged[], extra: Partial<ReportInput> = {}): ReportInput => ({
@@ -189,6 +189,30 @@ describe('the report', () => {
     expect(renderReport(base([]))).not.toContain('Seen project');
   });
 
+  it('counts warnings apart from holds: a PR with a warning is not held, and the reasons are tallied', () => {
+    const warn = (rule: string, text: string) => ({ warnings: [{ rule, verdict: 'warn', text }] });
+    const items = [
+      item('merged', 'eligible', warn('tests_changed', 'This PR changes source files ("…") but no test files.')),
+      item('merged', 'eligible', warn('tests_changed', 'This PR changes source files ("…") but no test files.')),
+      item('merged', 'eligible'),
+      item('merged', 'needs-work', { ...fail(), ...warn('tests_changed', 'This PR changes source files ("…") but no test files.') }),
+      item('closed', 'eligible', warn('size', 'This PR changes N files.')),
+    ];
+    const s = summarize(items);
+    expect(s.merged.warned).toBe(3);
+    expect(s.closed.warned).toBe(1);
+    expect(s.merged.held).toHaveLength(1);
+    const report = renderReport(base(items));
+    expect(report).toContain('Carrying a warning (rules set to warn): merged **3** of 4 judged, closed **1** of 1 judged. Warnings never hold a PR.');
+    const section = report.slice(report.indexOf('### Warnings'), report.indexOf('## What happened to every PR'));
+    expect(section).toMatch(/\| 3 \| `tests_changed` \|/);
+    expect(section).toMatch(/\| 1 \| `size` \|/);
+  });
+
+  it('says so when no PR carries a warning', () => {
+    expect(renderReport(base([item('merged', 'eligible')]))).toMatch(/### Warnings\n\nNone\./);
+  });
+
   it('says when exemptions were switched off', () => {
     expect(renderReport(base([], { noExemptions: true }))).toContain('--no-exemptions');
     expect(renderReport(base([]))).not.toContain('--no-exemptions');
@@ -288,6 +312,16 @@ describe('describeRules', () => {
     const all = describeRules(contractOf({ accepted_issue: { required_when: { min_changed_lines: 9, paths: ['a/**'], title_prefixes: ['feat'] } } }), (t) => t).join('\n');
     expect(all).toContain('at least 9 lines or one of a/** or a title starting with feat)');
     expect(describeRules(contractOf({ accepted_issue: 'on' }), (t) => t).join('\n')).not.toContain('needed only');
+  });
+
+  it('says which rules only warn', () => {
+    const text = describeRules(contractOf({ size: { level: 'warn' }, tests_changed: 'on', protected_paths: { level: 'warn' }, ai_disclosure: { level: 'hold' }, required_checks: { checks: ['t'], level: 'warn' }, accepted_issue: { level: 'warn' } }), (t) => t).join('\n');
+    for (const rule of ['size', 'tests_changed', 'protected_paths', 'required_checks', 'accepted_issue']) {
+      expect(text).toMatch(new RegExp(`${rule}\`?: [^\\n]*\\(warn only: never holds a PR\\)`));
+    }
+    expect(text).not.toMatch(/ai_disclosure[^\n]*warn only/);
+    expect(text).not.toMatch(/competing_pr[^\n]*warn only/);
+    expect(describeRules(contractOf({ tests_changed: { level: 'hold' } }), (t) => t).join('\n')).not.toMatch(/tests_changed[^\n]*warn only/);
   });
 
   it('says plainly when size ignores nothing', () => {

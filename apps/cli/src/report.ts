@@ -16,9 +16,12 @@ export function md(text: string, max = 200): string {
 
 /** `escape` is `md` for the report; the terminal passes a function that leaves the text alone. */
 export function describeRules(contract: Contract, escape: (text: string, max?: number) => string = md): string[] {
-  const { rules, exempt } = contract;
+  const { rules, exempt, levels } = contract;
   const lines: string[] = [];
-  const line = (name: string, text: string | null) => lines.push(`- \`${name}\`: ${text === null ? 'off' : escape(text, 400)}`);
+  const line = (name: keyof typeof levels, text: string | null) => {
+    const warnOnly = text !== null && name !== 'competing_pr' && levels[name] === 'warn' ? ' (warn only: never holds a PR)' : '';
+    lines.push(`- \`${name}\`: ${text === null ? 'off' : escape(text, 400) + warnOnly}`);
+  };
   const needed = rules.accepted_issue?.required_when;
   const only = needed
     ? ` (needed only when the PR changes ${[needed.min_changed_lines !== null && `at least ${needed.min_changed_lines} lines`, needed.paths !== null && `one of ${needed.paths.join(', ')}`, needed.title_prefixes !== null && `a title starting with ${needed.title_prefixes.join(', ')}`].filter(Boolean).join(' or ')})`
@@ -54,6 +57,8 @@ export type KindSummary = {
   /** Checking because a fact was unknown. */
   missingData: number;
   held: Judged[];
+  /** Judged PRs that carry a warning from a rule set to warn. Never holds. */
+  warned: number;
   /** Waiting for a maintainer's decision (a protected path). Not holds. */
   review: Judged[];
   needsWorkReasons: CountedWithVerdict[];
@@ -63,11 +68,11 @@ export type KindSummary = {
   excluded: Record<string, number>;
 };
 
-function tally(items: Judged[], pick: (j: Judged) => boolean, verdicts?: string[]): CountedWithVerdict[] {
+function tally(items: Judged[], pick: (j: Judged) => boolean, verdicts?: string[], field: 'keys' | 'warnings' = 'keys'): CountedWithVerdict[] {
   const map = new Map<string, CountedWithVerdict>();
   for (const j of items.filter(pick)) {
     const seen = new Set<string>();
-    for (const k of j.keys) {
+    for (const k of j[field]) {
       if (verdicts && !verdicts.includes(k.verdict)) continue;
       const id = `${k.rule}\u0000${k.verdict}\u0000${k.text}`;
       if (seen.has(id)) continue;
@@ -93,6 +98,7 @@ function summarizeKind(items: Judged[]): KindSummary {
     judged: counts['needs-work'] + counts['maintainer-review'] + counts['approve-ci'] + counts.checking + counts.eligible,
     missingData: items.filter((j) => j.missingData).length,
     held: items.filter((j) => j.group === 'needs-work'),
+    warned: items.filter((j) => j.warnings.length > 0).length,
     review: items.filter((j) => j.group === 'maintainer-review'),
     needsWorkReasons: tally(items, (j) => j.group === 'needs-work'),
     reviewReasons: tally(items, (j) => j.group === 'maintainer-review'),
@@ -189,6 +195,7 @@ export function renderReport(input: ReportInput): string {
   add(`  - Could not be judged because data was missing: **${closed.missingData}**`);
   if (closed.judged > 0) add(`  - If every one of those had been held: up to **${closed.held.length + closed.missingData} of ${closed.judged}** judged`);
   add(`- Waiting for a maintainer's decision (protected paths): merged **${merged.review.length}** of ${merged.judged} judged, closed **${closed.review.length}** of ${closed.judged} judged. These are not holds: the author cannot fix them, and a merged one is not a false alarm.`);
+  add(`- Carrying a warning (rules set to warn): merged **${merged.warned}** of ${merged.judged} judged, closed **${closed.warned}** of ${closed.judged} judged. Warnings never hold a PR.`);
   add('', '"Held" means at least one rule failed. Missing data is never counted as a hold or a pass.', '');
 
   const reasonRows = (list: CountedWithVerdict[]) => list.slice(0, MAX_REASONS).map((r) => [String(r.count), `\`${r.rule}\``, cell(r.text)]);
@@ -207,6 +214,11 @@ export function renderReport(input: ReportInput): string {
   add('### Closed, unmerged PRs that would have been held', '');
   if (closed.held.length === 0) add('None.', '');
   else add('Most common reasons:', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(closed.needsWorkReasons)), '', ...heldList(closed.held), '');
+
+  add('### Warnings', '');
+  const warned = tally(items, (j) => j.warnings.length > 0, undefined, 'warnings');
+  if (warned.length === 0) add('None.', '');
+  else add('Rules set to `warn` found these. They did not hold any PR.', '', ...table(['PRs', 'Rule', 'Reason'], reasonRows(warned)), '');
 
   add('### PRs that would have waited for maintainer review', '');
   const review = [...merged.review.map((j) => ({ j, kind: 'merged' })), ...closed.review.map((j) => ({ j, kind: 'closed' }))];

@@ -213,7 +213,46 @@ const contractSchema = z.strictObject({
     .prefault({} as never),
 });
 
-export type Contract = z.output<typeof contractSchema>;
+/** `hold`: a failure holds the PR. `warn`: the reason is only shown as a warning. */
+export type Level = 'hold' | 'warn';
+export type Levels = Record<'accepted_issue' | 'size' | 'protected_paths' | 'required_checks' | 'tests_changed' | 'ai_disclosure' | 'competing_pr', Level>;
+
+export type Contract = z.output<typeof contractSchema> & { levels: Levels };
+
+const LEVELED = ['accepted_issue', 'size', 'protected_paths', 'required_checks', 'tests_changed', 'ai_disclosure'] as const;
+/** Every rule holds unless it says otherwise, except tests_changed, which warns: it is the least precise rule. */
+const DEFAULT_LEVELS: Levels = { accepted_issue: 'hold', size: 'hold', protected_paths: 'hold', required_checks: 'hold', tests_changed: 'warn', ai_disclosure: 'hold', competing_pr: 'warn' };
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * `level` is written inside a rule's settings (`rules.size.level: warn`) but is not a setting of the
+ * rule, so it is taken out here and kept in `levels`. A protected_paths list can also be written
+ * as `{ paths, level }`.
+ */
+function takeLevels(input: Record<string, unknown>): { input: Record<string, unknown>; levels: Levels; errors: string[] } {
+  const levels: Levels = { ...DEFAULT_LEVELS };
+  const errors: string[] = [];
+  if (!isObject(input['rules'])) return { input, levels, errors };
+  const rules: Record<string, unknown> = { ...input['rules'] };
+  const competing = rules['competing_pr'];
+  if (isObject(competing) && 'level' in competing) {
+    errors.push('rules.competing_pr.level: not available, because competing_pr only ever warns.');
+    delete rules['competing_pr'];
+  }
+  for (const name of LEVELED) {
+    const value = rules[name];
+    if (!isObject(value) || !('level' in value)) continue;
+    const { level, ...rest } = value;
+    if (level === 'hold' || level === 'warn') levels[name] = level;
+    else errors.push(`rules.${name}.level: must be "hold" or "warn".`);
+    if (name === 'protected_paths') {
+      const keys = Object.keys(rest);
+      if (keys.length === 0) rules[name] = undefined;
+      else rules[name] = 'paths' in rest && keys.length === 1 ? rest['paths'] : rest;
+    } else rules[name] = rest;
+  }
+  return { input: { ...input, rules }, levels, errors };
+}
 
 export type ContractResult = { ok: true; contract: Contract } | { ok: false; errors: string[] };
 
@@ -234,14 +273,15 @@ export function parseContract(input: unknown): ContractResult {
       ],
     };
   }
-  const result = contractSchema.safeParse(input);
-  if (result.success) return { ok: true, contract: result.data };
-  return {
-    ok: false,
-    errors: result.error.issues.map((issue) => {
-      const where = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
-      const what = issue.code === 'unrecognized_keys' ? `Unknown setting ${issue.keys.map(quote).join(', ')}.` : issue.message;
-      return where + what;
-    }),
-  };
+  const taken = takeLevels(input as Record<string, unknown>);
+  const result = contractSchema.safeParse(taken.input);
+  if (result.success && taken.errors.length === 0) return { ok: true, contract: { ...result.data, levels: taken.levels } };
+  const schemaErrors = result.success
+    ? []
+    : result.error.issues.map((issue) => {
+        const where = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
+        const what = issue.code === 'unrecognized_keys' ? `Unknown setting ${issue.keys.map(quote).join(', ')}.` : issue.message;
+        return where + what;
+      });
+  return { ok: false, errors: [...taken.errors, ...schemaErrors] };
 }

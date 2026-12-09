@@ -78,9 +78,20 @@ of settings. An empty value such as `size:` is an error, not "off".
 | `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000. `ignore`: paths not counted (default below) |
 | `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off`. A match does not fail the PR: it gives `maintainer-review` (see below) |
 | `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app; `{ name, status: true }` is a commit status, see below). `allow_skipped` (`false`). `when_paths`: the checks are required only if the PR changes at least one of these paths (default: always). A check can have its own `when_paths`, which wins. A plain list is shorthand for `{ checks: [...] }` |
-| `tests_changed` | off | `test_paths`, `ignore_paths` and `source_paths`, lists of patterns |
+| `tests_changed` | off (warns when on) | `test_paths`, `ignore_paths` and `source_paths`, lists of patterns |
 | `ai_disclosure` | off | `marker` (`AI use:`) |
 | `competing_pr` | `warn` | `warn` or `off`. It never blocks |
+
+### How strongly a rule speaks (`level`)
+
+Every rule except `competing_pr` takes `level: hold` or `level: warn` among its
+settings, for example `tests_changed: { level: hold }` or
+`protected_paths: { paths: [...], level: warn }`. At `hold` a failed rule puts the
+PR in `needs-work`. At `warn` the rule never holds a PR: any result that is not a
+pass (fail, unknown, pending) is shown as a warning, and the PR's status comes from
+the other rules. Defaults: `tests_changed` is `warn`; all others are `hold`.
+`competing_pr` always warns, and giving it a level is an error. Setting `level`
+on a rule that is `off` is not possible (there are no settings to put it in).
 
 `tests_changed` defaults when on:
 - `test_paths`: `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`, `**/test/**`, `**/tests/**`, `**/__tests__/**`

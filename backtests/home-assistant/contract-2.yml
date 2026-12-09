@@ -1,0 +1,37 @@
+# Round 2 of the home-assistant test. NOT held-out: the contract was changed after round 1 was seen.
+version: 1
+mode: observe
+rules:
+  # CONTRIBUTING.md: "If you want to suggest a new feature ... please start a discussion". Work is
+  # not gated by an approved issue, and no label marks one as approved.
+  accepted_issue: off
+
+  # No size limit is stated (the template and CONTRIBUTING.md only advise small, focused PRs).
+  size: off
+
+  # No protected path is named.
+  protected_paths: off
+
+  # The branch ruleset for `dev` (GET /repos/home-assistant/core/rules/branches/dev, rule
+  # `required_status_checks`). Three are GitHub Actions (integration 15368); `ha-bot` is a check run
+  # of another GitHub App (integration 97978). Configuration, not a result of any PR.
+  required_checks:
+    checks:
+      - { name: "Collect information & changes data", app_id: 15368 }
+      - { name: "Check all requirements", app_id: 15368 }
+      - { name: "Check hassfest", app_id: 15368 }
+      # Round 2 (after seeing round 1): `ha-bot` is a commit status (creator home-assistant[bot]), not a
+      # check run. Round 1 listed it as a check run of app 97978, so no PR could ever pass it.
+      - { name: "ha-bot", status: true, creators: ["home-assistant[bot]"] }
+
+  # PR template checklist: "Tests have been added to verify that the new code works." and
+  # CONTRIBUTING.md: "Ensure tests work." The template's own command, `ruff format homeassistant tests`,
+  # shows where the code (`homeassistant`) and the tests (`tests`) live, so only `homeassistant/**`
+  # needs tests. (Tests are matched by the default `**/tests/**`.)
+  tests_changed:
+    source_paths: ["homeassistant/**"]
+
+  # CONTRIBUTING.md has an AI policy (understand what you submit), but no marker line.
+  ai_disclosure: off
+
+  competing_pr: off

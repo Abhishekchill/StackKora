@@ -1,7 +1,7 @@
 import { known, unknownFact } from '@stackkora/engine';
 import { describe, expect, it } from 'vitest';
 import { classify, template } from '../src/classify.ts';
-import { contractOf, rebuilt } from './helpers.ts';
+import { contractOf, rebuilt, sized } from './helpers.ts';
 
 const contract = contractOf({ competing_pr: 'off', protected_paths: 'off' });
 
@@ -34,6 +34,24 @@ describe('which group a PR lands in', () => {
 
   it('is eligible when every rule passes', () => {
     expect(classify('merged', rebuilt(), contract)).toMatchObject({ group: 'eligible', reasons: [], missingData: false });
+  });
+
+  it('keeps the reasons of a warn-level rule as warnings, and the PR stays eligible', () => {
+    const lenient = contractOf({ competing_pr: 'off', protected_paths: 'off', accepted_issue: { level: 'warn' } });
+    const j = classify('merged', rebuilt({ linkedIssues: known([]) }), lenient);
+    expect(j.group).toBe('eligible');
+    expect(j.reasons).toEqual([]);
+    expect(j.keys).toEqual([]);
+    expect(j.warnings).toEqual([{ rule: 'accepted_issue', verdict: 'warn', text: 'This PR does not close any issue. Link an issue labelled "…" by writing "…" in the description.' }]);
+    expect(classify('merged', rebuilt(), lenient).warnings).toEqual([]);
+  });
+
+  it('shows the warnings of a held PR too, apart from the reasons it is held', () => {
+    const mixed = contractOf({ competing_pr: 'off', protected_paths: 'off', accepted_issue: { level: 'hold' }, size: { max_files: 1, level: 'warn' } });
+    const j = classify('merged', rebuilt({ linkedIssues: known([]), size: sized(5, 1, 0) }), mixed);
+    expect(j.group).toBe('needs-work');
+    expect(j.keys.map((k) => k.rule)).toEqual(['accepted_issue']);
+    expect(j.warnings.map((k) => k.rule)).toEqual(['size']);
   });
 
   it('is needs-work (a hold) when a rule fails, and counts the reason by rule', () => {

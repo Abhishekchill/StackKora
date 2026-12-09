@@ -1,6 +1,6 @@
 export { OVERRIDE_LABEL, decide, evaluate, type Decision, type Status } from './decision.ts';
 export { MAX_CONTRACT_BYTES, parseContractText } from './contractText.ts';
-export { parseContract, type Contract, type ContractResult } from './contract.ts';
+export { parseContract, type Contract, type ContractResult, type Level, type Levels } from './contract.ts';
 export {
   known,
   unknownFact,

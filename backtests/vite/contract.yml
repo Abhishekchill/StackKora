@@ -1,19 +1,15 @@
-# Held-out test 2. Written ONLY from vitejs/vite's CONTRIBUTING.md, its label list and its branch
-# ruleset (required checks), read on 9 December 2026, before any vite result was seen. Not an
-# official Vite file. The contract is not to be changed after the run.
+# Held-out test 2. Written ONLY from vitejs/vite's CONTRIBUTING.md, its pull request template and its
+# branch ruleset (required checks), before any result was seen. Not an official Vite file. The
+# contract is not to be changed after the run (the only edit before the run: accepted_issue set to off,
+# because the docs only advise an issue).
 version: 1
 mode: observe
 rules:
-  # CONTRIBUTING.md, Pull Request Guidelines: "If adding a new feature: ... Provide a convincing reason
-  #   to add this feature. Ideally, you should open a suggestion issue first, and have it approved before
-  #   working on it." and "You do not need to ask for permission to work on an open issue."
-  # The advice is "ideally", so this is the strictest reading of it. Only features (title `feat`) need
-  # an issue; the label `contribution welcome` is the only label that looks like an approval, but the
-  # docs do not say that it is one.
-  accepted_issue:
-    label: contribution welcome
-    required_when:
-      title_prefixes: ["feat"]
+  # OFF. The only text is "Ideally, you should open a suggestion issue first, and have it approved
+  # before working on it." That is advice, not a rule, and the `contribution welcome` label is not
+  # documented as an approval. Treating advice as a hard requirement would hold PRs the maintainers
+  # accept in practice (this is what the backtest of other projects taught us).
+  accepted_issue: off
 
   # No size limit is stated.
   size: off

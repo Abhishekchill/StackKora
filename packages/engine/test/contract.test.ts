@@ -31,6 +31,7 @@ describe('defaults', () => {
         ai_disclosure: null,
         competing_pr: 'warn',
       },
+      levels: { accepted_issue: 'hold', size: 'hold', protected_paths: 'hold', required_checks: 'hold', tests_changed: 'warn', ai_disclosure: 'hold', competing_pr: 'warn' },
     });
   });
 

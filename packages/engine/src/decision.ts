@@ -1,4 +1,4 @@
-import type { Contract } from './contract.ts';
+import type { Contract, Level } from './contract.ts';
 import type { PullRequestFacts } from './facts.ts';
 import { count } from './quote.ts';
 import type { RuleResult } from './result.ts';
@@ -89,16 +89,24 @@ function exemption(contract: Contract, facts: PullRequestFacts): Exemption {
   return unknown.length > 0 ? { unknown } : null;
 }
 
+/**
+ * A rule at level `warn` never holds a PR: whatever it found (a failure, a protected path, something
+ * unknown or still pending) is shown as a warning. A pass stays a pass.
+ */
+function atLevel(outcome: RuleResult, level: Level): RuleResult {
+  return level === 'hold' || outcome.verdict === 'pass' || outcome.verdict === 'warn' ? outcome : { ...outcome, verdict: 'warn' };
+}
+
 /** Runs every rule that the contract switches on, in the documented order. */
 function runRules(contract: Contract, facts: PullRequestFacts): RuleResult[] {
-  const { rules } = contract;
+  const { rules, levels } = contract;
   const results: RuleResult[] = [];
-  if (rules.accepted_issue) results.push(checkAcceptedIssue(rules.accepted_issue, facts));
-  if (rules.size) results.push(checkSize(rules.size, facts));
-  if (rules.protected_paths) results.push(checkProtectedPaths(rules.protected_paths, facts));
-  if (rules.required_checks) results.push(checkRequiredChecks(rules.required_checks, facts));
-  if (rules.tests_changed) results.push(checkTestsChanged(rules.tests_changed, facts));
-  if (rules.ai_disclosure) results.push(checkAiDisclosure(rules.ai_disclosure, facts));
+  if (rules.accepted_issue) results.push(atLevel(checkAcceptedIssue(rules.accepted_issue, facts), levels.accepted_issue));
+  if (rules.size) results.push(atLevel(checkSize(rules.size, facts), levels.size));
+  if (rules.protected_paths) results.push(atLevel(checkProtectedPaths(rules.protected_paths, facts), levels.protected_paths));
+  if (rules.required_checks) results.push(atLevel(checkRequiredChecks(rules.required_checks, facts), levels.required_checks));
+  if (rules.tests_changed) results.push(atLevel(checkTestsChanged(rules.tests_changed, facts), levels.tests_changed));
+  if (rules.ai_disclosure) results.push(atLevel(checkAiDisclosure(rules.ai_disclosure, facts), levels.ai_disclosure));
   if (rules.competing_pr) results.push(checkCompetingPr(facts));
   return results;
 }

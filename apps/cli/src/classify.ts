@@ -35,6 +35,8 @@ export type Judged = {
   /** The engine's reasons, in full (they may quote text an outsider wrote). */
   reasons: string[];
   keys: ReasonKey[];
+  /** What rules set to `warn` found. They never hold a PR. */
+  warnings: ReasonKey[];
   /** Checking because a fact was unknown (rather than because a check is pending or skipped). */
   missingData: boolean;
 };
@@ -65,9 +67,9 @@ function keysOf(decision: Decision): ReasonKey[] {
 
 export function classify(kind: Kind, item: Rebuilt, contract: Contract): Judged {
   if (item.kind === 'excluded') {
-    return { kind, number: item.number, title: '', author: null, group: 'excluded', excludedFor: item.reason, reasons: [], keys: [], missingData: false };
+    return { kind, number: item.number, title: '', author: null, group: 'excluded', excludedFor: item.reason, reasons: [], keys: [], warnings: [], missingData: false };
   }
-  const base = { kind, number: item.number, title: item.title, author: item.facts.author.login, reasons: [] as string[], keys: [] as ReasonKey[], missingData: false };
+  const base = { kind, number: item.number, title: item.title, author: item.facts.author.login, reasons: [] as string[], keys: [] as ReasonKey[], warnings: [] as ReasonKey[], missingData: false };
   if (item.facts.draft) return { ...base, group: 'draft' };
   if (!item.baseIsDefault) return { ...base, group: 'other-base' };
 
@@ -78,6 +80,7 @@ export function classify(kind: Kind, item: Rebuilt, contract: Contract): Judged 
     group: decision.status as Group,
     reasons: decision.reasons,
     keys,
+    warnings: decision.results.filter((r) => r.verdict === 'warn').map((r) => ({ rule: r.rule as string, verdict: 'warn', text: template(r.reason) })),
     missingData: decision.status === 'checking' && (decision.results.some((r) => r.verdict === 'unknown') || decision.results.length === 0),
   };
 }
