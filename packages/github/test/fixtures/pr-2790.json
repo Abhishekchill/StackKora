@@ -1,0 +1,68 @@
+{
+  "number": 2790,
+  "title": "Fixture PR 2790",
+  "body": "",
+  "mergedAt": "2021-01-25T09:49:46Z",
+  "closedAt": "2021-01-25T09:49:46Z",
+  "isDraft": false,
+  "lastEditedAt": "2021-01-12T18:08:58Z",
+  "baseRefName": "master",
+  "headRefOid": "714aed7ae9808ea09ab60284a9c2096274146af8",
+  "additions": 55,
+  "deletions": 1,
+  "changedFiles": 2,
+  "authorAssociation": "CONTRIBUTOR",
+  "author": {
+    "login": "user-8",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "lib/route.js"
+      },
+      {
+        "path": "test/route.test.js"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 2788,
+        "createdAt": "2021-01-12T06:41:47Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 3,
+          "nodes": [
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2021-01-12T08:52:50Z",
+              "label": {
+                "name": "good first issue"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2021-01-12T08:52:50Z",
+              "label": {
+                "name": "bug"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2021-01-25T09:49:46Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "number": 7171,
+  "title": "Fixture PR 7171",
+  "body": "",
+  "mergedAt": "2026-11-17T10:52:53Z",
+  "closedAt": "2026-11-17T10:52:53Z",
+  "isDraft": false,
+  "lastEditedAt": null,
+  "baseRefName": "main",
+  "headRefOid": "bdade9b4cda571309cbffe88efc95316b324b74e",
+  "additions": 1,
+  "deletions": 1,
+  "changedFiles": 1,
+  "authorAssociation": "CONTRIBUTOR",
+  "author": {
+    "login": "bot-1",
+    "__typename": "Bot"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "package.json"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 0,
+    "nodes": []
+  }
+}

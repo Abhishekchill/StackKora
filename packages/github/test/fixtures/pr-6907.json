@@ -1,0 +1,65 @@
+{
+  "number": 6907,
+  "title": "Fixture PR 6907",
+  "body": "",
+  "mergedAt": "2026-08-09T08:11:15Z",
+  "closedAt": "2026-08-09T08:11:15Z",
+  "isDraft": false,
+  "lastEditedAt": null,
+  "baseRefName": "main",
+  "headRefOid": "7cf99da6c0bad560189236a3fc3707f0f3c719d1",
+  "additions": 34,
+  "deletions": 2,
+  "changedFiles": 1,
+  "authorAssociation": "CONTRIBUTOR",
+  "author": {
+    "login": "user-5",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "docs/Guides/Serverless.md"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 4670,
+        "createdAt": "2023-04-04T04:48:07Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 3,
+          "nodes": [
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2023-04-10T07:08:11Z",
+              "label": {
+                "name": "good first issue"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2023-04-10T07:09:07Z",
+              "label": {
+                "name": "documentation"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2026-08-09T08:11:16Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

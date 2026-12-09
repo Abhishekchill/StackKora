@@ -1,6 +1,6 @@
 import type { PullRequestFacts } from '../facts.ts';
 import { quote } from '../quote.ts';
-import { result, type RuleResult, type Settings } from '../result.ts';
+import { needs, result, type RuleResult, type Settings } from '../result.ts';
 
 const MAX_BODY = 65_536; // GitHub's own limit for a description
 const MAX_ANSWER = 500;
@@ -33,13 +33,16 @@ function isRealAnswer(answer: string): boolean {
  * marks, and bold). The answer is the rest of that line.
  */
 export function checkAiDisclosure(settings: Settings<'ai_disclosure'>, facts: PullRequestFacts): RuleResult {
-  const { marker } = settings;
+  return needs('ai_disclosure', { body: facts.body }, ({ body }) => check(settings, body));
+}
+
+function check({ marker }: Settings<'ai_disclosure'>, body: string): RuleResult {
   const wanted = plain(marker).trim().toLowerCase();
   const example = `for example: ${marker} none.`;
 
   const answers: string[] = [];
   if (wanted !== '') {
-    for (const raw of withoutComments(facts.body.slice(0, MAX_BODY)).split(/\r\n|\r|\n/)) {
+    for (const raw of withoutComments(body.slice(0, MAX_BODY)).split(/\r\n|\r|\n/)) {
       const line = plain(raw).replace(/^[\s>#+-]+/, '');
       if (line.slice(0, wanted.length).toLowerCase() === wanted) answers.push(line.slice(wanted.length));
     }

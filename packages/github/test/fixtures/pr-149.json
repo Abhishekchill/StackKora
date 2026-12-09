@@ -1,0 +1,51 @@
+{
+  "number": 149,
+  "title": "Fixture PR 149",
+  "body": "",
+  "mergedAt": "2017-07-24T07:48:43Z",
+  "closedAt": "2017-07-24T07:48:43Z",
+  "isDraft": false,
+  "lastEditedAt": null,
+  "baseRefName": "master",
+  "headRefOid": "7cd8ece6a85bb88ca36ce04c99cdf79b6a0811c6",
+  "additions": 44,
+  "deletions": 9,
+  "changedFiles": 2,
+  "authorAssociation": "NONE",
+  "author": null,
+  "files": {
+    "nodes": [
+      {
+        "path": "fastify.js"
+      },
+      {
+        "path": "test/route-prefix.test.js"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 148,
+        "createdAt": "2017-07-23T21:26:47Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 1,
+          "nodes": [
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2017-07-24T07:48:43Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

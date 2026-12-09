@@ -1,0 +1,57 @@
+{
+  "number": 6990,
+  "title": "Fixture PR 6990",
+  "body": "",
+  "mergedAt": "2026-12-04T09:42:15Z",
+  "closedAt": "2026-12-04T09:42:15Z",
+  "isDraft": false,
+  "lastEditedAt": "2026-09-24T09:12:28Z",
+  "baseRefName": "main",
+  "headRefOid": "2dc4c37718dbee24f96db4e9f730033a01058498",
+  "additions": 137,
+  "deletions": 11,
+  "changedFiles": 3,
+  "authorAssociation": "CONTRIBUTOR",
+  "author": {
+    "login": "user-4",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "docs/Reference/Reply.md"
+      },
+      {
+        "path": "lib/reply.js"
+      },
+      {
+        "path": "test/internals/reply-serialize.test.js"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 6987,
+        "createdAt": "2026-08-28T08:58:47Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 1,
+          "nodes": [
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2026-12-04T09:42:17Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

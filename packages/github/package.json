@@ -1,5 +1,8 @@
 {
   "name": "@stackkora/github",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@stackkora/engine": "workspace:*"
+  }
 }

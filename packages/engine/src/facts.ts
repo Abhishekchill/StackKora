@@ -71,8 +71,8 @@ export type PullRequestFacts = {
   headSha: string;
   baseBranch: string;
   defaultBranch: string;
-  /** The description; empty text when there is none. */
-  body: string;
+  /** The description; empty text when there is none. Unknown when it may have changed since the moment judged. */
+  body: Fact<string>;
   size: Fact<{ files: number; additions: number; deletions: number }>;
   changedFiles: Fact<readonly string[]>;
   linkedIssues: Fact<readonly LinkedIssue[]>;

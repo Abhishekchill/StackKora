@@ -283,7 +283,7 @@ describe('3 to 6. the rules decide the status', () => {
 
   test('all seven rules can run', () => {
     const on = contractOf({ rules: { tests_changed: 'on', ai_disclosure: 'on', required_checks: 'on' } });
-    expect(fine({ body: 'AI use: none', changedFiles: known(['src/a.ts', 'src/a.test.ts']) }, on).results.map((r) => r.rule)).toEqual(RULE_NAMES);
+    expect(fine({ body: known('AI use: none'), changedFiles: known(['src/a.ts', 'src/a.test.ts']) }, on).results.map((r) => r.rule)).toEqual(RULE_NAMES);
   });
 });
 

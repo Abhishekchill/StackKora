@@ -1,8 +1,9 @@
+import { known, unknownFact } from '../src/facts.ts';
 import { describe, expect, test } from 'vitest';
 import { checkAiDisclosure } from '../src/rules/aiDisclosure.ts';
 import { makeFacts } from './helpers.ts';
 
-const run = (body: string, marker = 'AI use:') => checkAiDisclosure({ marker }, makeFacts({ body }));
+const run = (body: string, marker = 'AI use:') => checkAiDisclosure({ marker }, makeFacts({ body: known(body) }));
 
 describe('answers that pass', () => {
   test.each([
@@ -82,4 +83,13 @@ test('a body full of unclosed comments is handled quickly', () => {
 
 test('a marker that came from the contract is quoted in the reason', () => {
   expect(run('nothing', 'Used "AI":').reason).toContain('"Used \\"AI\\":"');
+});
+
+test('an unknown description gives unknown with its reason, never a pass or a fail', () => {
+  const why = 'The description was edited after the PR ended.';
+  expect(checkAiDisclosure({ marker: 'AI use:' }, makeFacts({ body: unknownFact(why) }))).toEqual({
+    rule: 'ai_disclosure',
+    verdict: 'unknown',
+    reason: why,
+  });
 });

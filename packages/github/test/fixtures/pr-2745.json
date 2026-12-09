@@ -1,0 +1,81 @@
+{
+  "number": 2745,
+  "title": "Fixture PR 2745",
+  "body": "",
+  "mergedAt": "2020-12-17T09:41:16Z",
+  "closedAt": "2020-12-17T09:41:16Z",
+  "isDraft": false,
+  "lastEditedAt": "2020-12-17T08:52:02Z",
+  "baseRefName": "master",
+  "headRefOid": "1ca418527d7c728dc2328e93d91f86eda486faf7",
+  "additions": 10,
+  "deletions": 4,
+  "changedFiles": 4,
+  "authorAssociation": "MEMBER",
+  "author": {
+    "login": "user-3",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "test/types/schema.test-d.ts"
+      },
+      {
+        "path": "types/instance.d.ts"
+      },
+      {
+        "path": "types/route.d.ts"
+      },
+      {
+        "path": "types/schema.d.ts"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 2722,
+        "createdAt": "2020-12-04T20:45:59Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 4,
+          "nodes": [
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2020-12-05T12:32:40Z",
+              "label": {
+                "name": "bug"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2020-12-05T12:32:40Z",
+              "label": {
+                "name": "typescript"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2020-12-05T12:32:40Z",
+              "label": {
+                "name": "v3.x"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2020-12-17T09:41:16Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

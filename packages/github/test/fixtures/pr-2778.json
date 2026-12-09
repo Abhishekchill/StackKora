@@ -1,0 +1,75 @@
+{
+  "number": 2778,
+  "title": "Fixture PR 2778",
+  "body": "",
+  "mergedAt": "2021-01-06T17:24:56Z",
+  "closedAt": "2021-01-06T17:24:56Z",
+  "isDraft": false,
+  "lastEditedAt": "2021-01-05T17:15:19Z",
+  "baseRefName": "master",
+  "headRefOid": "a4828014a4e08f962ad3976d4c22c97a886ae9fd",
+  "additions": 62,
+  "deletions": 6,
+  "changedFiles": 2,
+  "authorAssociation": "MEMBER",
+  "author": {
+    "login": "user-2",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "lib/pluginUtils.js"
+      },
+      {
+        "path": "test/plugin.test.js"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 2760,
+        "createdAt": "2020-12-23T14:47:22Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 4,
+          "nodes": [
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2020-12-23T14:47:22Z",
+              "label": {
+                "name": "enhancement"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2020-12-23T14:47:22Z",
+              "label": {
+                "name": "feature request"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2021-01-06T17:24:56Z"
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2023-04-01T08:11:18Z",
+              "label": {
+                "name": "semver-minor"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

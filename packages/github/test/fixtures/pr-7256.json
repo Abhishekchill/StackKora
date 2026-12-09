@@ -1,0 +1,52 @@
+{
+  "number": 7256,
+  "title": "Fixture PR 7256",
+  "body": "",
+  "mergedAt": null,
+  "closedAt": "2026-12-08T15:31:46Z",
+  "isDraft": false,
+  "lastEditedAt": null,
+  "baseRefName": "main",
+  "headRefOid": "39402621530f3b782151624af94b4789bada35dd",
+  "additions": 50,
+  "deletions": 4,
+  "changedFiles": 3,
+  "authorAssociation": "NONE",
+  "author": {
+    "login": "user-6",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "lib/schemas.js"
+      },
+      {
+        "path": "lib/validation.js"
+      },
+      {
+        "path": "test/schema-feature.test.js"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 7246,
+        "createdAt": "2026-11-22T17:35:28Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 0,
+          "nodes": []
+        }
+      }
+    ]
+  }
+}

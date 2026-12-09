@@ -179,3 +179,15 @@ Why fastify: well known, medium-sized, steady outside PRs, GitHub Actions CI.
 - Base branch other than today's default: unknown for rules that depend on it.
 - Null author: unknown, never exempt.
 - The contract is chosen per project and printed at the top of the report.
+
+### Step 2 checks (9 December 2026, fastify/fastify)
+
+| Question | Result |
+| --- | --- |
+| Do closed, unmerged PRs keep their issue links? | **Yes.** For example #7256 and #7267 both link issue #7246, which is still open. |
+| Who closes the issue on a merge? | Sometimes the PR, sometimes a **commit** (#6990 → #6987). Either way the `ClosedEvent` is at the merge moment, so "strictly before the end" is the rule; the closer is not used. |
+| Search syntax | `is:merged merged:>=DATE`, `is:closed is:unmerged closed:>=DATE` and `merged:<TIMESTAMP` all work. Counting an author's earlier merged PRs with `merged:<` the merge time gave plausible numbers (1, 3, 4, 11). |
+| Check-run fields | `started_at`, `completed_at`, `status`, `conclusion`, `app.id`, `head_sha`, with `filter=all` listing every attempt. `completed_at` can be a second before `started_at`, so only the start is used to drop results from after the end. |
+| A run after the merge | `create_issue` on #7302's head commit started 13 seconds after the merge. Results that start after the end are dropped. |
+| Workflow run conclusions | Workflow runs can end in `startup_failure`, which the engine's type does not list. It is read as a failure; any other unknown value makes the CI fact unknown. |
+| Cost | 20 PRs (10 merged, 10 closed) with one required check and a merged-PR exemption: 34 requests, 1 GraphQL point and no core points on the live run. |

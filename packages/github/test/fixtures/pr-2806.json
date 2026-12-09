@@ -1,0 +1,80 @@
+{
+  "number": 2806,
+  "title": "Fixture PR 2806",
+  "body": "",
+  "mergedAt": "2021-01-20T13:49:37Z",
+  "closedAt": "2021-01-20T13:49:37Z",
+  "isDraft": false,
+  "lastEditedAt": null,
+  "baseRefName": "master",
+  "headRefOid": "0f469e4b1c18094e6c36dfca46763b1c11b11825",
+  "additions": 1,
+  "deletions": 0,
+  "changedFiles": 1,
+  "authorAssociation": "MEMBER",
+  "author": {
+    "login": "user-1",
+    "__typename": "User"
+  },
+  "files": {
+    "nodes": [
+      {
+        "path": "docs/Ecosystem.md"
+      }
+    ],
+    "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": null
+    }
+  },
+  "closingIssuesReferences": {
+    "totalCount": 1,
+    "nodes": [
+      {
+        "number": 1107,
+        "createdAt": "2018-08-27T20:33:43Z",
+        "repository": {
+          "nameWithOwner": "fastify/fastify"
+        },
+        "timelineItems": {
+          "totalCount": 6,
+          "nodes": [
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2018-09-11T23:53:22Z",
+              "label": {
+                "name": "stale"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2018-09-19T00:20:36Z"
+            },
+            {
+              "__typename": "ReopenedEvent",
+              "createdAt": "2021-01-17T23:32:43Z"
+            },
+            {
+              "__typename": "UnlabeledEvent",
+              "createdAt": "2021-01-17T23:32:46Z",
+              "label": {
+                "name": "stale"
+              }
+            },
+            {
+              "__typename": "LabeledEvent",
+              "createdAt": "2021-01-17T23:33:33Z",
+              "label": {
+                "name": "plugin suggestion"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2021-01-20T13:49:37Z"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
