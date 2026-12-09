@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import type { Group, Judged, Kind } from '../src/classify.ts';
+import { describeRules, md, renderReport, summarize, type ReportInput } from '../src/report.ts';
+import { contractOf } from './helpers.ts';
+
+let counter = 0;
+const item = (kind: Kind, group: Group, extra: Partial<Judged> = {}): Judged => ({ kind, number: ++counter, title: `PR ${counter}`, group, reasons: [], keys: [], missingData: false, ...extra });
+const fail = (text = 'The PR does not close any issue.', rule = 'accepted_issue') => ({ reasons: [text], keys: [{ rule, verdict: 'fail', text }] });
+
+const base = (items: Judged[], extra: Partial<ReportInput> = {}): ReportInput => ({
+  repo: 'fastify/fastify',
+  generatedAt: '2026-12-09T12:00:00Z',
+  since: '2026-06-09',
+  limitPerKind: 100,
+  contractText: 'version: 1\n',
+  contract: contractOf({ competing_pr: 'off', accepted_issue: { label: 'bug' } }),
+  noExemptions: false,
+  sampled: { merged: { total: 239, read: 100 }, closed: { total: 119, read: 100 } },
+  items,
+  usage: { requests: 40, notModified: 3, cacheHits: 2, waitedMs: 0 },
+  cost: { core: 12, graphql: 30, search: null },
+  oldWindow: false,
+  ...extra,
+});
+
+describe('summarize', () => {
+  it('counts every group by kind, and what was judged', () => {
+    const s = summarize([item('merged', 'needs-work', fail()), item('merged', 'eligible'), item('merged', 'excluded', { excludedFor: 'bot' }), item('merged', 'exempt'), item('closed', 'checking'), item('closed', 'draft'), item('closed', 'other-base')]);
+    expect(s.merged.counts).toMatchObject({ 'needs-work': 1, eligible: 1, excluded: 1, exempt: 1 });
+    expect(s.merged.judged).toBe(2);
+    expect(s.merged.sampled).toBe(4);
+    expect(s.closed.judged).toBe(1);
+    expect(s.closed.counts).toMatchObject({ checking: 1, draft: 1, 'other-base': 1 });
+  });
+
+  it('counts a reason once per PR, even if two rules gave the same kind of reason', () => {
+    const twice = item('merged', 'needs-work', { keys: [{ rule: 'size', verdict: 'fail', text: 'too big' }, { rule: 'size', verdict: 'fail', text: 'too big' }] });
+    expect(summarize([twice]).merged.needsWorkReasons).toEqual([{ rule: 'size', verdict: 'fail', text: 'too big', count: 1 }]);
+  });
+
+  it('orders reasons by count, then text', () => {
+    const s = summarize([item('closed', 'needs-work', fail('b')), item('closed', 'needs-work', fail('a')), item('closed', 'needs-work', fail('b'))]);
+    expect(s.closed.needsWorkReasons.map((r) => [r.text, r.count])).toEqual([['b', 2], ['a', 1]]);
+  });
+});
+
+describe('the report', () => {
+  const sections = (md: string) => ['## Contract used', '## The two numbers', '## What happened to every PR', '## Why PRs were checking', '## How to read this', '## Limits', '## Cost of this run'].map((h) => md.indexOf(h));
+
+  it('has its sections in order, contract first', () => {
+    const report = renderReport(base([item('merged', 'eligible')]));
+    expect(report.startsWith('# StackKora backtest: fastify/fastify')).toBe(true);
+    const at = sections(report);
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('leads with the two numbers, as counts of the PRs judged', () => {
+    const items = [item('merged', 'needs-work', fail()), item('merged', 'needs-work', fail()), ...Array.from({ length: 8 }, () => item('merged', 'eligible')), item('closed', 'needs-work', fail()), item('closed', 'eligible')];
+    const report = renderReport(base(items));
+    expect(report).toContain('Merged PRs that would have been held (false alarms): **2 of 10 judged (20.0%)**');
+    expect(report).toContain('Closed, unmerged PRs that would have been held (likely saved review time): **1 of 2 judged (50.0%)**');
+  });
+
+  it('counts missing data separately, with an upper bound', () => {
+    const items = [item('merged', 'needs-work', fail()), item('merged', 'checking', { missingData: true }), item('merged', 'checking', { missingData: true }), item('merged', 'checking', { missingData: false }), item('merged', 'eligible')];
+    const report = renderReport(base(items));
+    expect(report).toContain('Could not be judged because data was missing: **2**');
+    expect(report).toContain('If every one of those had been held: up to **3 of 5**');
+  });
+
+  it('counts PRs waiting for CI approval as judged', () => {
+    expect(renderReport(base([item('merged', 'approve-ci'), item('merged', 'eligible')]))).toContain('**0 of 2 judged (0.0%)**');
+  });
+
+  it('says how long it waited for rate limits, only if it did', () => {
+    expect(renderReport(base([], { usage: { requests: 1, notModified: 0, cacheHits: 0, waitedMs: 5000 } }))).toContain('Waited 5 seconds');
+    expect(renderReport(base([]))).not.toContain('Waited');
+  });
+
+  it('says plainly when nothing was judged', () => {
+    const report = renderReport(base([item('merged', 'excluded', { excludedFor: 'member' })]));
+    expect(report).toContain('no merged PRs were judged');
+    expect(report).not.toContain('NaN');
+  });
+
+  it('lists every held merged PR with its reasons and a link', () => {
+    const report = renderReport(base([item('merged', 'needs-work', { number: 4242, title: 'Fix things', ...fail('The PR is too big.', 'size') })]));
+    expect(report).toContain('[#4242](https://github.com/fastify/fastify/pull/4242)');
+    expect(report).toContain('Fix things');
+    expect(report).toContain('The PR is too big.');
+  });
+
+  it('caps long lists and says how many more there are', () => {
+    const items = Array.from({ length: 60 }, () => item('merged', 'needs-work', fail()));
+    const report = renderReport(base(items));
+    expect(report).toContain('and 10 more');
+    expect(report.split('\n').filter((l) => l.startsWith('- [#')).length).toBe(50);
+  });
+
+  it('shows the most common reasons for closed PRs that would have been held', () => {
+    const items = [...Array.from({ length: 3 }, () => item('closed', 'needs-work', fail('No issue.', 'accepted_issue'))), item('closed', 'needs-work', fail('Too big.', 'size'))];
+    const report = renderReport(base(items));
+    expect(report.indexOf('No issue.')).toBeLessThan(report.indexOf('Too big.'));
+    expect(report).toMatch(/\| 3 \|[^\n]*No issue\./);
+  });
+
+  it('breaks down exclusions by every reason, including zeros', () => {
+    const report = renderReport(base([item('merged', 'excluded', { excludedFor: 'bot' }), item('closed', 'excluded', { excludedFor: 'bot' }), item('merged', 'excluded', { excludedFor: 'deleted author' })]));
+    for (const reason of ['bot', 'owner', 'member', 'collaborator', 'deleted author']) expect(report).toContain(`| ${reason} |`);
+    expect(report).toMatch(/\| bot \| 1 \| 1 \|/);
+    expect(report).toMatch(/\| owner \| 0 \| 0 \|/);
+  });
+
+  it('breaks down exempt PRs by reason', () => {
+    const key = { rule: 'exemption', verdict: 'exempt', text: 'The author has N merged pull requests here, so this pull request skips the rules and the queue.' };
+    const report = renderReport(base([item('merged', 'exempt', { keys: [key] }), item('merged', 'exempt', { keys: [key] })]));
+    expect(report).toMatch(/\| 2 \|[^\n]*merged pull requests/);
+  });
+
+  it('lists the reasons PRs were checking, split into missing data and pending', () => {
+    const unknown = { rule: 'required_checks', verdict: 'unknown', text: 'GitHub returned no CI results for the final commit.' };
+    const pending = { rule: 'required_checks', verdict: 'pending', text: 'The required check "…" was skipped, so it didn\'t run.' };
+    const report = renderReport(base([item('merged', 'checking', { keys: [unknown], missingData: true }), item('merged', 'checking', { keys: [unknown], missingData: true }), item('closed', 'checking', { keys: [pending] })]));
+    expect(report).toMatch(/\| 2 \| missing data \|[^\n]*no CI results/);
+    expect(report).toMatch(/\| 1 \| pending \|[^\n]*was skipped/);
+  });
+
+  it('prints the contract, the original file in a fence that text inside cannot close, and the notes', () => {
+    const report = renderReport(base([], { contractText: 'a: "```"\n' }));
+    expect(report).toContain('accepted_issue');
+    expect(report).toContain('````yaml\na: "```"\n````');
+    expect(report).toContain('Competing PR check is switched off');
+  });
+
+  it('says when exemptions were switched off', () => {
+    expect(renderReport(base([], { noExemptions: true }))).toContain('--no-exemptions');
+    expect(renderReport(base([]))).not.toContain('--no-exemptions');
+  });
+
+  it('has a short how-to-read and an honest limits section', () => {
+    const report = renderReport(base([]));
+    const how = report.slice(report.indexOf('## How to read this'), report.indexOf('## Limits'));
+    expect(how.split('\n').length).toBeLessThan(16);
+    const limits = report.slice(report.indexOf('## Limits'), report.indexOf('## Cost of this run'));
+    for (const word of ['CI', 'rebuilt', 'excluded', '7 to 10 months', 'not random', 'competing']) expect(limits).toContain(word);
+  });
+
+  it('warns about CI when the window is old', () => {
+    expect(renderReport(base([], { oldWindow: true }))).toContain('mostly be unknown');
+    expect(renderReport(base([]))).not.toContain('mostly be unknown');
+  });
+
+  it('shows what was read and what it cost, saying unknown when it cannot tell', () => {
+    const report = renderReport(base([]));
+    expect(report).toContain('Requests: 40');
+    expect(report).toContain('GraphQL points: 30');
+    expect(report).toContain('REST points: 12');
+    expect(report).toContain('Search points: unknown');
+  });
+
+  it('treats everything an outsider wrote as text, never as markdown, links, mentions or html', () => {
+    const hostile = '[click](http://evil.example) <img src=x onerror=1> @maintainer `code` | pipe\nnewline # heading';
+    const report = renderReport(base([item('merged', 'needs-work', { title: hostile, ...fail(`Quoted: ${hostile}`) })]));
+    expect(report).not.toContain('[click](');
+    expect(report).not.toContain('<img');
+    expect(report).not.toMatch(/(^|[^;])@maintainer/);
+    expect(report).toContain('&#64;maintainer');
+    expect(report).not.toContain('evil.example)');
+    expect(report.split('\n').some((l) => l.startsWith('newline'))).toBe(false);
+  });
+});
+
+describe('md', () => {
+  it('removes control characters and newlines, and clips long text', () => {
+    expect(md('a\nb\u0000c\u001b[31m')).not.toMatch(/\p{C}/u);
+    expect(md('x'.repeat(500), 50).length).toBeLessThanOrEqual(51);
+  });
+
+  it('escapes markdown, html and mentions', () => {
+    expect(md('*a* _b_ [c](d) <e> & @f | `g`')).toBe('\\*a\\* \\_b\\_ \\[c\\]\\(d\\) &lt;e&gt; &amp; &#64;f \\| \\`g\\`');
+  });
+});
+
+describe('describeRules', () => {
+  it('describes each rule in words, and says which are off', () => {
+    const lines = describeRules(contractOf({ competing_pr: 'off', accepted_issue: { label: 'bug' }, size: { max_files: 10, max_lines: 300 }, required_checks: [{ name: 'run', app_id: 15368 }], ai_disclosure: 'off' }));
+    const text = lines.join('\n');
+    expect(text).toContain('labelled "bug"');
+    expect(text).toContain('10 files');
+    expect(text).toContain('300');
+    expect(text).toContain('run');
+    expect(text).toContain('15368');
+    expect(text).toMatch(/ai_disclosure[^\n]*off/);
+  });
+});

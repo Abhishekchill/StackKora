@@ -128,7 +128,6 @@ describe('stackkora validate: it could not run (exit 2)', () => {
     [['validate'], 'needs a file'],
     [['validate', 'a.yml', 'b.yml'], 'one file'],
     [['frobnicate'], 'Unknown command'],
-    [['backtest', 'owner/repo'], 'not available yet'],
   ])('%j', (argv, expected) => {
     const { code, err } = cli(...argv);
     expect(code).toBe(2);

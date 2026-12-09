@@ -166,7 +166,9 @@ export function buildFacts(raw: RawPr, ctx: Context, extras: Extras = {}) {
   }
 
   let ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;
-  if (!needsCi(contract)) ci = unknownFact('Not read: the contract has no required checks.');
+  // An empty list of required checks still runs the rule (it passes), so its fact must be known.
+  if (contract.rules.required_checks !== null && !needsCi(contract)) ci = known({ checkRuns: [], workflowRuns: [] });
+  else if (!needsCi(contract)) ci = unknownFact('Not read: the contract has no required checks.');
   else if (!extras.ci) ci = unknownFact('The CI results could not be read.');
   else ci = 'unknown' in extras.ci ? unknownFact(extras.ci.unknown) : ciAt(extras.ci, t);
 

@@ -1,45 +1,17 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
-import { MAX_CONTRACT_BYTES, RULE_NAMES, parseContractText } from '@stackkora/engine';
+import { RULE_NAMES, parseContractText } from '@stackkora/engine';
+import { BACKTEST_USAGE, realDeps, runBacktest, type Deps } from './backtest.ts';
+import { readLimited, type Io } from './contractFile.ts';
 
-export type Io = { out: (line: string) => void; err: (line: string) => void };
+export type { Io };
 
 const USAGE = [
   'Usage: stackkora validate <file>',
   '',
   'Checks a StackKora contract file (.github/stackkora.yml) and lists every problem.',
   'Exit codes: 0 valid, 1 not valid, 2 could not run (bad usage or unreadable file).',
+  '',
+  ...BACKTEST_USAGE,
 ];
-
-class CannotRead extends Error {}
-
-/** Reads at most one byte more than the limit, and only from a regular file (not a device or pipe). */
-function readLimited(path: string): Uint8Array {
-  let fd: number;
-  try {
-    // O_NONBLOCK so that opening a pipe cannot hang.
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    const why = code === 'ENOENT' ? 'no such file' : code === 'EACCES' || code === 'EPERM' ? 'permission denied' : `error ${code ?? 'unknown'}`;
-    throw new CannotRead(`Cannot read ${JSON.stringify(path)}: ${why}.`);
-  }
-  try {
-    if (!fstatSync(fd).isFile()) throw new CannotRead(`Cannot read ${JSON.stringify(path)}: it is not a regular file.`);
-    const buffer = Buffer.alloc(MAX_CONTRACT_BYTES + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const read = readSync(fd, buffer, length, buffer.length - length, null);
-      if (read === 0) break;
-      length += read;
-    }
-    return buffer.subarray(0, length);
-  } catch (error) {
-    if (error instanceof CannotRead) throw error;
-    throw new CannotRead(`Cannot read ${JSON.stringify(path)}: error ${(error as NodeJS.ErrnoException).code ?? 'unknown'}.`);
-  } finally {
-    closeSync(fd);
-  }
-}
 
 function validate(path: string, io: Io): number {
   let bytes: Uint8Array;
@@ -80,7 +52,7 @@ export function run(argv: readonly string[], io: Io): number {
     return 0;
   }
   if (command === 'backtest') {
-    io.err('stackkora backtest is not available yet.');
+    io.err('stackkora backtest reads from GitHub, so it must be started through main().');
     return 2;
   }
   if (command !== 'validate') {
@@ -102,4 +74,9 @@ export function run(argv: readonly string[], io: Io): number {
     return 2;
   }
   return validate(rest[0] as string, io);
+}
+
+/** The whole command line, including `backtest`, which talks to GitHub and so cannot be synchronous. */
+export async function main(argv: readonly string[], io: Io, deps: Deps = realDeps()): Promise<number> {
+  return argv[0] === 'backtest' ? runBacktest(argv.slice(1), io, deps) : run(argv, io);
 }

@@ -4,5 +4,8 @@
   "type": "module",
   "dependencies": {
     "@stackkora/engine": "workspace:*"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

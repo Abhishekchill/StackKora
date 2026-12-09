@@ -1,0 +1,92 @@
+import { known, unknownFact } from '@stackkora/engine';
+import { describe, expect, it } from 'vitest';
+import { classify, template } from '../src/classify.ts';
+import { contractOf, rebuilt } from './helpers.ts';
+
+const contract = contractOf({ competing_pr: 'off' });
+
+describe('template: reasons that differ only in details count together', () => {
+  it('replaces quoted text, issue numbers and other numbers', () => {
+    expect(template('Required check "run" failed. #12 is closed. 25 files.')).toBe('Required check "…" failed. #N is closed. N files.');
+    expect(template('Changes "a\\"b" and "c"')).toBe('Changes "…" and "…"');
+  });
+
+  it('hides text an outsider wrote (it is always quoted)', () => {
+    expect(template('This PR changes "../../etc/passwd [x](http://evil)"')).not.toContain('evil');
+  });
+});
+
+describe('which group a PR lands in', () => {
+  it('keeps an excluded author out, with the reason', () => {
+    const j = classify('merged', { kind: 'excluded', number: 3, reason: 'member' }, contract);
+    expect(j).toMatchObject({ kind: 'merged', number: 3, group: 'excluded', excludedFor: 'member', keys: [] });
+  });
+
+  it('puts a draft in its own group', () => {
+    expect(classify('closed', rebuilt({ draft: true }), contract).group).toBe('draft');
+  });
+
+  it('puts a PR whose base is not today\'s default branch in its own group, without judging it', () => {
+    const j = classify('merged', rebuilt({ linkedIssues: known([]) }, { baseIsDefault: false }), contract);
+    expect(j.group).toBe('other-base');
+    expect(j.keys).toEqual([]);
+  });
+
+  it('is eligible when every rule passes', () => {
+    expect(classify('merged', rebuilt(), contract)).toMatchObject({ group: 'eligible', reasons: [], missingData: false });
+  });
+
+  it('is needs-work (a hold) when a rule fails, and counts the reason by rule', () => {
+    const j = classify('merged', rebuilt({ linkedIssues: known([]) }), contract);
+    expect(j.group).toBe('needs-work');
+    expect(j.keys).toEqual([{ rule: 'accepted_issue', verdict: 'fail', text: expect.stringContaining('does not close any issue') }]);
+  });
+
+  it('still holds a PR that has a failure and something unknown', () => {
+    const j = classify('merged', rebuilt({ linkedIssues: known([]), body: unknownFact('edited') }, {}), contractOf({ competing_pr: 'off', ai_disclosure: 'on' }));
+    expect(j.group).toBe('needs-work');
+  });
+
+  it('is exempt by the merged-PR count, with the reason as a count key', () => {
+    const j = classify('merged', rebuilt({ authorMergedPrs: known(3) }), contractOf({ competing_pr: 'off' }, { merged_prs: 2 }));
+    expect(j.group).toBe('exempt');
+    expect(j.missingData).toBe(false);
+    expect(j.keys).toEqual([{ rule: 'exemption', verdict: 'exempt', text: 'The author has N merged pull requests here, so this pull request skips the rules and the queue.' }]);
+  });
+
+  it('is exempt by the exempt list', () => {
+    const j = classify('merged', rebuilt(), contractOf({ competing_pr: 'off' }, { users: ['user-1'] }));
+    expect(j.keys[0]?.text).toBe('The author is on the exempt list, so this pull request skips the rules and the queue.');
+  });
+
+  it('is approve-ci when GitHub held the CI', () => {
+    const need = contractOf({ competing_pr: 'off', required_checks: [{ name: 'run', app_id: 15368 }] });
+    const ci = known({ checkRuns: [], workflowRuns: [{ name: 'ci', headSha: 'a'.repeat(40), status: 'completed' as const, conclusion: 'action_required' as const }] });
+    expect(classify('closed', rebuilt({ ci }), need).group).toBe('approve-ci');
+  });
+
+  it('is checking, with missing data, when CI is unknown', () => {
+    const need = contractOf({ competing_pr: 'off', required_checks: [{ name: 'run', app_id: 15368 }] });
+    const j = classify('merged', rebuilt({ ci: unknownFact('GitHub returned no CI results for the final commit.') }), need);
+    expect(j).toMatchObject({ group: 'checking', missingData: true });
+    expect(j.keys[0]).toMatchObject({ rule: 'required_checks', verdict: 'unknown' });
+  });
+
+  it('is checking, but not missing data, when a required check was skipped (project habit)', () => {
+    const need = contractOf({ competing_pr: 'off', required_checks: [{ name: 'run', app_id: 15368 }] });
+    const ci = known({ checkRuns: [{ id: 1, name: 'run', appId: 15368, headSha: 'a'.repeat(40), status: 'completed' as const, conclusion: 'skipped' as const }], workflowRuns: [] });
+    const j = classify('merged', rebuilt({ ci }), need);
+    expect(j).toMatchObject({ group: 'checking', missingData: false });
+    expect(j.keys[0]).toMatchObject({ rule: 'required_checks', verdict: 'pending', text: expect.stringContaining('was skipped') });
+  });
+
+  it('is checking and missing data when an exemption cannot be read', () => {
+    const j = classify('merged', rebuilt({ vouchedLogins: unknownFact('The vouched file is not rebuilt for past dates.') }), contractOf({ competing_pr: 'off' }, { vouched_file: 'VOUCHED' }));
+    expect(j).toMatchObject({ group: 'checking', missingData: true });
+    expect(j.keys[0]).toMatchObject({ rule: 'exemption', verdict: 'unknown' });
+  });
+
+  it('keeps the title and the kind', () => {
+    expect(classify('closed', rebuilt({}, { title: 'Hello' }), contract)).toMatchObject({ kind: 'closed', title: 'Hello', number: 7 });
+  });
+});

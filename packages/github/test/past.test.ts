@@ -254,9 +254,13 @@ describe('CI as it was', () => {
     expect(fact.known === false && fact.why).toMatch(/no longer keeps/i);
   });
 
-  it('is not read when the contract has no required checks', () => {
-    const fact = ci([run()]);
-    expect(fact.known === false && fact.why).toMatch(/not read/i);
+  it('is a known empty set when the rule is on but lists no checks (the rule then passes without CI)', () => {
+    expect(ci([])).toEqual({ known: true, value: { checkRuns: [], workflowRuns: [] } });
+  });
+
+  it('is not read when the required_checks rule is off', () => {
+    const off = buildFacts(pr(), ctx(contractOf({ required_checks: 'off' })), { ci: { checkRuns: [run()], workflowRuns: [] } as never }).facts.ci;
+    expect(off.known === false && off.why).toMatch(/not read/i);
   });
 
   it('keeps finished results from before the end, with the app id', () => {

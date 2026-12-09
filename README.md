@@ -23,8 +23,8 @@ newcomers get silence or a rejection without a reason.
 Authors with write access and other exempt contributors skip the rules and the queue. A
 maintainer can add `intake/override` to do the same for any pull request.
 
-Two commands are planned: `stackkora validate` checks a rules file, and
-`stackkora backtest` tries it on past pull requests.
+Two commands: `stackkora validate` checks a rules file, and `stackkora backtest` tries it on
+a public repository's past pull requests and writes a Markdown report.
 
 ## Principles
 
@@ -52,6 +52,10 @@ You can already check a contract file:
 
 ```bash
 pnpm stackkora validate path/to/stackkora.yml
+
+# Needs GITHUB_TOKEN (read-only, public data) or `gh auth login`. Start with --dry-run.
+pnpm stackkora backtest owner/repo --contract path/to/stackkora.yml --dry-run
+pnpm stackkora backtest owner/repo --contract path/to/stackkora.yml --limit 100
 ```
 
 More detail: [docs/FOUNDATION.md](docs/FOUNDATION.md).

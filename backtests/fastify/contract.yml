@@ -1,0 +1,16 @@
+# A guess at fastify/fastify's real practice, for a backtest. Not an official fastify file.
+version: 1
+mode: observe
+rules:
+  accepted_issue: off          # no triage label; only about a third of outside PRs link an issue
+  size:
+    max_files: 20              # about twice the 90th percentile of merged PRs (11 files, 207 lines)
+    max_lines: 400
+  protected_paths:
+    - ".github/workflows/**"
+  required_checks:             # CI is path-filtered: this one runs on code PRs only
+    - { name: "test-unit (24, ubuntu-latest)", app_id: 15368 }
+  tests_changed:
+    ignore_paths: ["**/*.md", "docs/**", ".github/**", "package.json"]
+  ai_disclosure: off
+  competing_pr: off

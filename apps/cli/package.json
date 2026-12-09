@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@stackkora/engine": "workspace:*"
+    "@stackkora/engine": "workspace:*",
+    "@stackkora/github": "workspace:*"
   }
 }
