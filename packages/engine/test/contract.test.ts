@@ -24,7 +24,7 @@ describe('defaults', () => {
         accepted_issue: { label: 'accepted' },
         size: { max_files: 20, max_lines: 600 },
         protected_paths: ['.github/workflows/**'],
-        required_checks: [],
+        required_checks: { checks: [], allow_skipped: false },
         tests_changed: null,
         ai_disclosure: null,
         competing_pr: 'warn',
@@ -56,9 +56,9 @@ describe('defaults', () => {
 test('the parsed contract has real types, not unknown', () => {
   const { rules } = ok({ version: 1 });
   const size: { max_files: number; max_lines: number } | null = rules.size;
-  const checks: { name: string; app_id: number }[] | null = rules.required_checks;
+  const checks: { checks: { name: string; app_id: number }[]; allow_skipped: boolean } | null = rules.required_checks;
   expect(size).not.toBeNull();
-  expect(checks).toEqual([]);
+  expect(checks).toEqual({ checks: [], allow_skipped: false });
 });
 
 describe('top level', () => {
@@ -228,12 +228,36 @@ describe('path patterns', () => {
 });
 
 describe('required_checks', () => {
-  test('a plain name means a GitHub Actions check', () => {
-    expect(ok({ version: 1, rules: { required_checks: ['test'] } }).rules.required_checks).toEqual([{ name: 'test', app_id: 15368 }]);
+  const checks = (required_checks: unknown) => ok({ version: 1, rules: { required_checks } }).rules.required_checks;
+
+  test('a plain list is shorthand, and a plain name means a GitHub Actions check', () => {
+    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368 }], allow_skipped: false });
   });
   test('another CI app is named by its ID', () => {
-    expect(ok({ version: 1, rules: { required_checks: [{ name: 'build', app_id: 1234 }] } }).rules.required_checks).toEqual([
-      { name: 'build', app_id: 1234 },
+    expect(checks([{ name: 'build', app_id: 1234 }])?.checks).toEqual([{ name: 'build', app_id: 1234 }]);
+  });
+  test('the full form can allow skipped checks', () => {
+    expect(checks({ checks: ['test'], allow_skipped: true })).toEqual({
+      checks: [{ name: 'test', app_id: 15368 }],
+      allow_skipped: true,
+    });
+  });
+  test('allow_skipped alone is allowed, and is off by default', () => {
+    expect(checks({ allow_skipped: true })).toEqual({ checks: [], allow_skipped: true });
+    expect(checks({ checks: ['test'] })?.allow_skipped).toBe(false);
+    expect(checks('on')).toEqual({ checks: [], allow_skipped: false });
+  });
+  test.each(['yes', 1, null, 'true'])('allow_skipped %j is rejected', (allow_skipped) => {
+    expect(errors({ version: 1, rules: { required_checks: { allow_skipped } } })).toEqual([
+      'rules.required_checks.allow_skipped: must be true or false.',
+    ]);
+  });
+  test('unknown settings inside are reported', () => {
+    expect(errors({ version: 1, rules: { required_checks: { skip: true } } })).toEqual(['rules.required_checks: Unknown setting "skip".']);
+  });
+  test('a bare word is not a list', () => {
+    expect(errors({ version: 1, rules: { required_checks: 'test' } })).toEqual([
+      'rules.required_checks: must be "off", a list of checks, or settings with "checks" and "allow_skipped".',
     ]);
   });
   test.each([['', 15368], ['a\nb', 15368], ['x'.repeat(101), 15368], ['ok', 0], ['ok', -3], ['ok', 1.5], ['ok', '15368']])(
@@ -241,12 +265,12 @@ describe('required_checks', () => {
     (name, app_id) => {
       const result = errors({ version: 1, rules: { required_checks: [{ name, app_id }] } });
       expect(result).toHaveLength(1);
-      expect(result[0]).toMatch(/^rules\.required_checks\.0/);
+      expect(result[0]).toMatch(/^rules\.required_checks\.checks\.0/);
     },
   );
   test('at most 30 checks', () => {
     const names = Array.from({ length: 31 }, (_, i) => `job${i}`);
-    expect(errors({ version: 1, rules: { required_checks: names } })).toEqual(['rules.required_checks: at most 30 checks.']);
+    expect(errors({ version: 1, rules: { required_checks: names } })).toEqual(['rules.required_checks.checks: at most 30 checks.']);
   });
 });
 

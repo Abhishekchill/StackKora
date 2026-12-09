@@ -1,7 +1,9 @@
+export { OVERRIDE_LABEL, decide, evaluate, type Decision, type Status } from './decision.ts';
 export { parseContract, type Contract, type ContractResult } from './contract.ts';
 export {
   known,
   unknownFact,
+  type Association,
   type CheckRun,
   type Fact,
   type LinkedIssue,

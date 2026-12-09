@@ -80,6 +80,16 @@ PR opened or updated
 
 Draft PRs are ignored until the author marks them ready.
 
+**How the status is chosen.** The first line that applies wins:
+1. Closed, merged or draft: `not-evaluated`.
+2. Owner, member, collaborator, listed or vouched author, or the `intake/override` label: `exempt`. It skips the rules and the queue and uses no slot.
+3. Any rule failed: `needs-work`, listing every failing reason.
+4. Any rule is `approve-ci`: `approve-ci`.
+5. Any rule is pending or unknown: `checking`, with reasons. An unknown never blames the contributor.
+6. Otherwise every rule passed or only warned: `eligible`, with warnings attached. The queue then decides between `waiting` and `ready`.
+
+`observe` and `enforce` never change the decision, only what is posted.
+
 **The CI step matters most for newcomers.** GitHub holds a first-time contributor's CI until a maintainer approves it. The gate runs its other rules first, so maintainers only click approve for PRs that already meet them.
 
 **How held PRs are detected.** A held fork PR has no check runs at all, so the required-checks rule reads the commit's workflow runs. A run that ends `action_required` gives `approve-ci`, never a failure. Required checks are matched by the CI app's ID (GitHub Actions is `15368`), never by name alone, because any app with checks access can post a check with the same name. (Tested on 9 December 2026; see `EXPERIMENTS.md`.)
@@ -270,6 +280,8 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 
 **Engine stages (Phase 3a).** 1 contract schema, 2 facts and results, 3 the seven rules, 4 combining rules into one decision, then queue logic and the CLI. Stage 4 handles bots through the one `exempt.users` list: dependency updates change lockfiles by thousands of lines and would always fail the size rule, so a project lists `dependabot[bot]` or `renovate[bot]` there. A name ending in `[bot]` matches only when the author's GitHub account type is Bot, so a person cannot take a bot's name. There is no separate `exempt.bots` list.
 
+**Also for Phase 3b.** The format of the vouched file (`.github/VOUCHED.td`) is not defined yet. The engine receives a plain list of user names, so the reader must define and parse the format.
+
 **Carried to Phase 3b.** Experiment 5 left a gap: read each check's title and summary text as a maintainer and as an outsider, and confirm they are readable. The status check does not block merging unless a project makes it required.
 
 **Backtest limits.** Old PRs were never asked to follow new rules. Each test contract will therefore copy the project's written rules from that period. Missing history is reported as "unknown", never as a pass.
@@ -289,6 +301,8 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 9 | The product is named StackKora; labels keep the `intake/` prefix | The prefix tells contributors what a label means | Labels do not carry the product name | Accepted |
 | 10 | Every linked issue must be open and accepted | Otherwise `Closes #1, closes #2` would close an unapproved issue on merge | Stricter than "at least one" | Accepted |
 | 11 | One exempt list; a `[bot]` name matches only a Bot account | Bots need an exemption from the size rule, and one list is simpler | A person cannot be named like a bot to get in | Accepted |
+| 12 | A skipped required check is pending; `rules.required_checks.allow_skipped` allows it | A skipped check did not run, so it proves nothing | Projects that skip tests on docs-only PRs must opt in | Accepted |
+| 13 | Owners, members and collaborators are exempt; an exemption that cannot be read gives `checking` | Never blame a possibly trusted author for an unreadable fact | A member who is not a repository collaborator is also exempt | Accepted |
 
 ## GitHub assumptions to test
 

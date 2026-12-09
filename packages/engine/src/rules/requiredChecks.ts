@@ -2,18 +2,20 @@ import type { CheckRun, PullRequestFacts } from '../facts.ts';
 import { quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
 
-const PASSING = new Set(['success', 'neutral', 'skipped']); // as GitHub itself treats required checks
+type State = 'ok' | 'failed' | 'running' | 'action' | 'missing' | 'skipped';
 
-type State = 'ok' | 'failed' | 'running' | 'action' | 'missing';
-
-function stateOf(run: CheckRun | undefined): State {
+function stateOf(run: CheckRun | undefined, allowSkipped: boolean): State {
   if (!run) return 'missing';
   if (run.status !== 'completed' || run.conclusion === null) return 'running';
-  if (PASSING.has(run.conclusion)) return 'ok';
+  if (run.conclusion === 'success' || run.conclusion === 'neutral') return 'ok';
+  if (run.conclusion === 'skipped') return allowSkipped ? 'ok' : 'skipped';
   return run.conclusion === 'action_required' ? 'action' : 'failed';
 }
 
 /**
+ * A skipped check did not run, so it is pending, not a pass, unless the project set
+ * `allow_skipped` (for example because it skips tests on docs-only PRs). Neutral passes.
+ *
  * Each required check is matched by name AND app id, using only results for the
  * PR's latest commit; if it re-ran, the highest id is the latest result.
  *
@@ -22,7 +24,8 @@ function stateOf(run: CheckRun | undefined): State {
  * approve-ci. Otherwise anything unfinished or missing is pending. Only a full set
  * of finished, passing checks is a pass.
  */
-export function checkRequiredChecks(required: Settings<'required_checks'>, facts: PullRequestFacts): RuleResult {
+export function checkRequiredChecks(settings: Settings<'required_checks'>, facts: PullRequestFacts): RuleResult {
+  const { checks: required, allow_skipped: allowSkipped } = settings;
   return needs('required_checks', { ci: facts.ci }, ({ ci }) => {
     if (required.length === 0) return result('required_checks', 'pass', 'No checks are required.');
 
@@ -36,7 +39,7 @@ export function checkRequiredChecks(required: Settings<'required_checks'>, facts
       for (const run of current) {
         if (run.name === name && run.appId === app_id && (!latest || run.id > latest.id)) latest = run;
       }
-      return { name, state: stateOf(latest) };
+      return { name, state: stateOf(latest, allowSkipped) };
     });
     const named = (pick: (state: State) => boolean) => checks.filter((c) => pick(c.state)).map((c) => c.name);
 
@@ -61,10 +64,14 @@ export function checkRequiredChecks(required: Settings<'required_checks'>, facts
     }
 
     const missing = named((s) => s === 'missing');
+    const skipped = named((s) => s === 'skipped');
     const running = named((s) => s === 'running');
-    if (missing.length > 0 || running.length > 0) {
+    if (missing.length > 0 || skipped.length > 0 || running.length > 0) {
+      const one = skipped.length === 1;
       const parts = [
         missing.length > 0 && `No result yet from the expected CI app on the latest commit for: ${quoteSome(missing)}.`,
+        skipped.length > 0 &&
+          `The required ${one ? 'check' : 'checks'} ${quoteSome(skipped)} ${one ? 'was' : 'were'} skipped, so ${one ? 'it' : 'they'} didn't run. Ask a maintainer if ${one ? 'it' : 'they'} should be allowed to skip.`,
         running.length > 0 && `Still running: ${quoteSome(running)}.`,
         missing.length > 0 && 'If checks never start, push a new commit or ask a maintainer.',
         running.length > 0 && 'Wait for the checks to finish.',

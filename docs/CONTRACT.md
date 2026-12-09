@@ -21,6 +21,23 @@ limiting its size come with the reader, in a later stage.
 | `exempt.users` | none | Up to 500 GitHub user names (`dependabot[bot]` style allowed). Skip the rules and the queue |
 | `exempt.vouched_file` | none | Path of one file in the repository, no wildcards |
 
+### Who is exempt
+
+An exempt author skips the rules and the queue and uses no slot. The reason given
+is the first that applies, in this order:
+1. The `intake/override` label is on the PR (capitals do not matter).
+2. GitHub says the author is the repository's **owner**, a **member**, or a
+   **collaborator**.
+3. The author's login is in `exempt.users` (capitals do not matter). A name
+   ending in `[bot]`, such as `dependabot[bot]`, matches only an account whose
+   type is Bot.
+4. The author has at least `exempt.merged_prs` merged PRs in the repository.
+5. The author is listed in `exempt.vouched_file`.
+
+If none applies and a fact needed for 4 or 5 could not be read, the PR is
+"checking" and the rules are not run: it cannot be known whether the author is
+exempt, and an unreadable fact never blames the contributor.
+
 ### Rules
 
 Each rule is `off` (or `false`), `on` (or `true`, meaning its defaults), or a set
@@ -31,7 +48,7 @@ of settings. An empty value such as `size:` is an error, not "off".
 | `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters) |
 | `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000 |
 | `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off` |
-| `required_checks` | `[]` (none required) | Up to 30 entries. A name means a GitHub Actions check. `{ name, app_id }` names another CI app |
+| `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app). `allow_skipped` (`false`). A plain list is shorthand for `{ checks: [...] }` |
 | `tests_changed` | off | `test_paths` and `ignore_paths`, lists of patterns |
 | `ai_disclosure` | off | `marker` (`AI use:`) |
 | `competing_pr` | `warn` | `warn` or `off`. It never blocks |
@@ -101,8 +118,13 @@ Each entry is matched by **name and app ID**, using only results for the PR's
 **latest commit**. A pass on an older commit never counts, and neither does a
 check with the right name from another app. If a check ran again, the latest
 result counts.
-- `success`, `neutral` and `skipped` pass, as for GitHub itself. `failure`,
-  `cancelled`, `timed_out` and `stale` fail, and a failure outranks everything.
+- `success` and `neutral` pass. `failure`, `cancelled`, `timed_out` and `stale`
+  fail, and a failure outranks everything.
+- `skipped` means the check did not run, so it is **pending**, not a pass:
+  "The required check "test" was skipped, so it didn't run." A project that
+  skips tests on docs-only PRs sets `allow_skipped: true`, and a skipped check
+  then counts as passing. `allow_skipped` never excuses a missing, running or
+  failed check.
 - A check that has not started while GitHub holds a workflow run for approval
   (`action_required`) gives `approve-ci`, never a failure. A check run that itself
   waits for someone to act gives `approve-ci` too.
@@ -141,6 +163,9 @@ The description must contain a line starting with the marker (default
 
 ## Example
 
+Errors for entries in the shorthand list are reported under `checks`, for
+example `rules.required_checks.checks.0`.
+
 ```yaml
 version: 1
 mode: observe
@@ -155,7 +180,7 @@ rules:
   accepted_issue: { label: accepted }
   size: { max_files: 20, max_lines: 600 }
   protected_paths: [".github/workflows/**"]
-  required_checks: ["test", "lint"]
+  required_checks: ["test", "lint"]   # or { checks: [...], allow_skipped: true }
   tests_changed: off
   ai_disclosure: off
   competing_pr: warn

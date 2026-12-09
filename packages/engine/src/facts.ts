@@ -42,8 +42,26 @@ export type WorkflowRun = { name: string; headSha: string; status: Status; concl
  * latest commit. Facts that come from a separate GitHub request can be unknown.
  * Text here is written by outsiders and must be treated as hostile.
  */
+/** GitHub's relationship between the author and the repository. */
+export type Association =
+  | 'OWNER' | 'MEMBER' | 'COLLABORATOR' | 'CONTRIBUTOR' | 'FIRST_TIME_CONTRIBUTOR' | 'FIRST_TIMER' | 'MANNEQUIN' | 'NONE';
+
 export type PullRequestFacts = {
   number: number;
+  state: 'open' | 'closed' | 'merged';
+  draft: boolean;
+  author: {
+    login: string;
+    /** The account type is Bot. Only such an account may match a `[bot]` name in the contract. */
+    isBot: boolean;
+    association: Association;
+  };
+  /** Labels on the PR, such as `intake/override`. */
+  labels: readonly string[];
+  /** Merged PRs by this author in this repository, for `exempt.merged_prs`. */
+  authorMergedPrs: Fact<number>;
+  /** User names listed in the contract's `exempt.vouched_file`, already read and parsed. */
+  vouchedLogins: Fact<readonly string[]>;
   /** The PR's latest commit. Results for any other commit never count. */
   headSha: string;
   baseBranch: string;

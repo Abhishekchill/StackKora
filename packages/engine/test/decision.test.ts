@@ -1,0 +1,321 @@
+import { describe, expect, test } from 'vitest';
+import { evaluate, decide, OVERRIDE_LABEL, type Decision } from '../src/decision.ts';
+import { known, unknownFact, type PullRequestFacts } from '../src/facts.ts';
+import { RULE_NAMES, result, type RuleResult, type Verdict } from '../src/result.ts';
+import { contractOf, goodFacts, makeFacts } from './helpers.ts';
+
+const SKIPS = 'so this pull request skips the rules and the queue.';
+const fine = (overrides: Partial<PullRequestFacts> = {}, contract = contractOf()) => evaluate(contract, goodFacts(overrides));
+
+describe('1. closed, merged and draft pull requests are not evaluated', () => {
+  test.each([
+    ['closed', 'This pull request is closed, so it is not evaluated.'],
+    ['merged', 'This pull request is merged, so it is not evaluated.'],
+  ] as const)('%s', (state, reason) => {
+    expect(fine({ state })).toEqual({ status: 'not-evaluated', reasons: [reason], warnings: [], results: [] });
+  });
+
+  test('a draft', () => {
+    expect(fine({ draft: true })).toEqual({
+      status: 'not-evaluated',
+      reasons: ['This is a draft pull request. It is evaluated when it is marked ready for review.'],
+      warnings: [],
+      results: [],
+    });
+  });
+
+  test('this comes before exemptions: a draft or closed PR from a collaborator is still not evaluated', () => {
+    const owner = { login: 'boss', isBot: false, association: 'OWNER' as const };
+    expect(fine({ draft: true, author: owner }).status).toBe('not-evaluated');
+    expect(fine({ state: 'closed', author: owner, labels: [OVERRIDE_LABEL] }).status).toBe('not-evaluated');
+  });
+
+  test('closed wins over draft in what it says', () => {
+    expect(fine({ state: 'closed', draft: true }).reasons[0]).toContain('closed');
+  });
+});
+
+describe('2. exempt authors skip the rules and the queue', () => {
+  const failing = { size: known({ files: 999, additions: 99999, deletions: 0 }), linkedIssues: known([]) };
+
+  test.each([
+    ['OWNER', 'the owner'],
+    ['MEMBER', 'a member'],
+    ['COLLABORATOR', 'a collaborator'],
+  ] as const)('%s is exempt', (association, who) => {
+    expect(fine({ ...failing, author: { login: 'x', isBot: false, association } })).toEqual({
+      status: 'exempt',
+      reasons: [`The author is ${who}, ${SKIPS}`],
+      warnings: [],
+      results: [],
+    });
+  });
+
+  test.each(['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', 'NONE'] as const)(
+    '%s is not exempt',
+    (association) => {
+      expect(fine({ author: { login: 'x', isBot: false, association } }).status).toBe('eligible');
+    },
+  );
+
+  test('the override label exempts, and its capitals do not matter', () => {
+    expect(fine({ ...failing, labels: ['bug', OVERRIDE_LABEL] })).toEqual({
+      status: 'exempt',
+      reasons: [`A maintainer added the "intake/override" label, ${SKIPS}`],
+      warnings: [],
+      results: [],
+    });
+    expect(fine({ labels: ['Intake/Override'] }).status).toBe('exempt');
+  });
+
+  test.each(['override', 'intake/override-not', 'intake/ready', 'xintake/override'])('label %s is not the override', (label) => {
+    expect(fine({ labels: [label] }).status).toBe('eligible');
+  });
+
+  describe('the exempt list', () => {
+    const users = contractOf({ exempt: { users: ['Trusted-Dev', 'dependabot[bot]'] } });
+    const by = (login: string, isBot = false) => ({ login, isBot, association: 'NONE' as const });
+
+    test('matches a login, whatever its capitals', () => {
+      expect(fine({ ...failing, author: by('trusted-DEV') }, users)).toEqual({
+        status: 'exempt',
+        reasons: [`The author is on the exempt list, ${SKIPS}`],
+        warnings: [],
+        results: [],
+      });
+    });
+    test('a name ending in [bot] matches only an account of type Bot', () => {
+      expect(fine({ author: by('dependabot[bot]', true) }, users).status).toBe('exempt');
+      expect(fine({ author: by('dependabot[bot]', false) }, users).status).toBe('eligible');
+    });
+    test('a different bot or user does not match', () => {
+      expect(fine({ author: by('renovate[bot]', true) }, users).status).toBe('eligible');
+      expect(fine({ author: by('someone-else') }, users).status).toBe('eligible');
+    });
+  });
+
+  describe('merged pull requests', () => {
+    const merged = contractOf({ exempt: { merged_prs: 2 } });
+    const fromCount = (n: number) => fine({ authorMergedPrs: known(n) }, merged);
+
+    test('at or above the threshold', () => {
+      expect(fromCount(2)).toEqual({
+        status: 'exempt',
+        reasons: [`The author has 2 merged pull requests here, ${SKIPS}`],
+        warnings: [],
+        results: [],
+      });
+      expect(fromCount(9).status).toBe('exempt');
+    });
+    test('below it', () => {
+      expect(fromCount(1).status).toBe('eligible');
+      expect(fromCount(0).status).toBe('eligible');
+    });
+    test('with no threshold set, the count is ignored', () => {
+      expect(fine({ authorMergedPrs: known(99) }).status).toBe('eligible');
+    });
+  });
+
+  describe('the vouched file', () => {
+    const vouched = contractOf({ exempt: { vouched_file: '.github/VOUCHED.td' } });
+    test('lists the author, whatever the capitals', () => {
+      expect(fine({ vouchedLogins: known(['NEWBIE']) }, vouched)).toEqual({
+        status: 'exempt',
+        reasons: [`The author is vouched for, ${SKIPS}`],
+        warnings: [],
+        results: [],
+      });
+    });
+    test('does not list the author', () => {
+      expect(fine({ vouchedLogins: known(['someone']) }, vouched).status).toBe('eligible');
+    });
+    test('is ignored when the contract names no file', () => {
+      expect(fine({ vouchedLogins: known(['newbie']) }).status).toBe('eligible');
+    });
+  });
+
+  test('when several apply, the most specific reason is given: override, collaborator, list, merged, vouched', () => {
+    const all = contractOf({ exempt: { users: ['newbie'], merged_prs: 1, vouched_file: 'v' } });
+    const everything = { labels: [OVERRIDE_LABEL], authorMergedPrs: known(5), vouchedLogins: known(['newbie']) };
+    const owner = { login: 'newbie', isBot: false, association: 'OWNER' as const };
+    expect(fine({ ...everything, author: owner }, all).reasons[0]).toContain('override');
+    expect(fine({ ...everything, labels: [], author: owner }, all).reasons[0]).toContain('the owner');
+    expect(fine({ ...everything, labels: [] }, all).reasons[0]).toContain('exempt list');
+    const noList = contractOf({ exempt: { merged_prs: 1, vouched_file: 'v' } });
+    expect(fine({ ...everything, labels: [] }, noList).reasons[0]).toContain('merged pull requests');
+    expect(fine({ ...everything, labels: [], authorMergedPrs: known(0) }, noList).reasons[0]).toContain('vouched');
+  });
+
+  describe('when it cannot be known whether the author is exempt', () => {
+    const merged = contractOf({ exempt: { merged_prs: 2 } });
+    const cannotCount = unknownFact("Could not count the author's merged pull requests.");
+
+    test('the PR is "checking", and the contributor is not blamed', () => {
+      expect(fine({ ...failing, authorMergedPrs: cannotCount }, merged)).toEqual({
+        status: 'checking',
+        reasons: ["Could not count the author's merged pull requests. This is not a problem with your pull request."],
+        warnings: [],
+        results: [],
+      });
+    });
+    test('a known exemption still wins', () => {
+      const owner = { login: 'boss', isBot: false, association: 'OWNER' as const };
+      expect(fine({ authorMergedPrs: cannotCount, author: owner }, merged).status).toBe('exempt');
+    });
+    test('an unknown that the contract does not use is ignored', () => {
+      expect(fine({ authorMergedPrs: cannotCount, vouchedLogins: unknownFact('x') }).status).toBe('eligible');
+    });
+    test('the vouched file can be the unknown one', () => {
+      const vouched = contractOf({ exempt: { vouched_file: 'v' } });
+      expect(fine({ vouchedLogins: unknownFact('Could not read the vouched file.') }, vouched).status).toBe('checking');
+    });
+  });
+});
+
+describe('3 to 6. the rules decide the status', () => {
+  const needsTest = contractOf({ rules: { required_checks: ['test'] } });
+  const noIssue = { linkedIssues: known([]) };
+  const bigSize = { size: known({ files: 99, additions: 1, deletions: 0 }) };
+
+  test('3. any fail is needs-work, listing every failing reason in rule order', () => {
+    const decision = fine({ ...noIssue, ...bigSize });
+    expect(decision.status).toBe('needs-work');
+    expect(decision.reasons).toHaveLength(2);
+    expect(decision.reasons).toEqual(decision.results.filter((r) => r.verdict === 'fail').map((r) => r.reason));
+    expect(decision.results.map((r) => r.rule)).toEqual(RULE_NAMES.filter((r) => r !== 'tests_changed' && r !== 'ai_disclosure'));
+    expect(decision.reasons[0]).toContain('does not close any issue');
+    expect(decision.reasons[1]).toContain('limit is 20');
+  });
+
+  test('3. a fail wins over approve-ci, pending and unknown, which are not listed', () => {
+    const decision = fine({ ...bigSize, size: unknownFact('unknown size'), changedFiles: known(['.github/workflows/x.yml']) }, needsTest);
+    expect(decision.status).toBe('needs-work');
+    expect(decision.reasons).toHaveLength(1);
+    expect(decision.reasons[0]).toContain('protected file');
+  });
+
+  test('4. otherwise approve-ci, even when something else is unknown', () => {
+    const held = { name: 'ci', headSha: 'sha-new', status: 'completed', conclusion: 'action_required' } as const;
+    const decision = fine({ ci: known({ checkRuns: [], workflowRuns: [held] }), size: unknownFact('Could not read the size.') }, needsTest);
+    expect(decision.status).toBe('approve-ci');
+    expect(decision.reasons).toEqual([expect.stringContaining('holding this PR')]);
+  });
+
+  test('5. otherwise pending is "checking", with the reason', () => {
+    const running = { id: 1, name: 'test', appId: 15368, headSha: 'sha-new', status: 'in_progress', conclusion: null } as const;
+    expect(fine({ ci: known({ checkRuns: [running], workflowRuns: [] }) }, needsTest)).toMatchObject({
+      status: 'checking',
+      reasons: ['Still running: "test". Wait for the checks to finish.'],
+    });
+  });
+
+  test('5. an unknown is "checking", never needs-work, and does not blame the contributor', () => {
+    const decision = fine({ size: unknownFact('GitHub did not report the size.') });
+    expect(decision.status).toBe('checking');
+    expect(decision.reasons).toEqual(['GitHub did not report the size. This is not a problem with your pull request.']);
+  });
+
+  test('5. pending and unknown are both listed, in rule order', () => {
+    const decision = fine({ size: unknownFact('Size unknown.'), ci: known({ checkRuns: [], workflowRuns: [] }) }, needsTest);
+    expect(decision.status).toBe('checking');
+    expect(decision.reasons).toHaveLength(2);
+    expect(decision.reasons[0]).toContain('Size unknown.');
+    expect(decision.reasons[1]).toContain('No result yet');
+  });
+
+  test('6. otherwise all pass: eligible with nothing to fix', () => {
+    const decision = fine();
+    expect(decision.status).toBe('eligible');
+    expect(decision.reasons).toEqual([]);
+    expect(decision.warnings).toEqual([]);
+    expect(decision.results.every((r) => r.verdict === 'pass')).toBe(true);
+  });
+
+  test('6. a warning keeps it eligible and is attached', () => {
+    const decision = fine({ otherPrs: known([{ number: 12, state: 'open', closes: [1] }]) });
+    expect(decision.status).toBe('eligible');
+    expect(decision.warnings).toEqual([expect.stringContaining('#12')]);
+  });
+
+  test('warnings are attached to the other evaluated statuses too', () => {
+    const decision = fine({ ...noIssue, otherPrs: known([{ number: 12, state: 'open', closes: [1] }]) });
+    expect(decision.status).toBe('needs-work');
+    expect(decision.warnings).toEqual([]); // no issue, so nothing to compete for
+    const competing = fine({ ...bigSize, otherPrs: known([{ number: 12, state: 'open', closes: [1] }]) });
+    expect(competing.status).toBe('needs-work');
+    expect(competing.warnings).toEqual([expect.stringContaining('#12')]);
+  });
+
+  test('the full result of every rule is kept, for the audit log', () => {
+    expect(fine().results).toHaveLength(5); // the defaults: tests_changed and ai_disclosure are off
+  });
+
+  test('a rule that is switched off is not run', () => {
+    const decision = fine({ ...noIssue, ...bigSize }, contractOf({ rules: { accepted_issue: 'off', size: 'off' } }));
+    expect(decision.status).toBe('eligible');
+    expect(decision.results.map((r) => r.rule)).toEqual(['protected_paths', 'required_checks', 'competing_pr']);
+  });
+
+  test('with every rule off, the PR is eligible', () => {
+    const off = Object.fromEntries(RULE_NAMES.map((r) => [r, 'off']));
+    expect(fine({}, contractOf({ rules: off }))).toEqual({ status: 'eligible', reasons: [], warnings: [], results: [] });
+  });
+
+  test('all seven rules can run', () => {
+    const on = contractOf({ rules: { tests_changed: 'on', ai_disclosure: 'on', required_checks: 'on' } });
+    expect(fine({ body: 'AI use: none', changedFiles: known(['src/a.ts', 'src/a.test.ts']) }, on).results.map((r) => r.rule)).toEqual(RULE_NAMES);
+  });
+});
+
+describe('observe and enforce give the same decision; only what is posted differs', () => {
+  const held = { name: 'ci', headSha: 'sha-new', status: 'completed', conclusion: 'action_required' } as const;
+  const scenarios: [string, Partial<PullRequestFacts>, Record<string, unknown>][] = [
+    ['not evaluated', { draft: true }, {}],
+    ['exempt', { labels: [OVERRIDE_LABEL] }, {}],
+    ['needs-work', { linkedIssues: known([]) }, {}],
+    ['approve-ci', { ci: known({ checkRuns: [], workflowRuns: [held] }) }, { rules: { required_checks: ['test'] } }],
+    ['checking', { size: unknownFact('Size unknown.') }, {}],
+    ['eligible', {}, {}],
+  ];
+  test.each(scenarios)('%s', (_name, facts, extra) => {
+    const observe = evaluate(contractOf({ ...extra, mode: 'observe' }), goodFacts(facts));
+    const enforce = evaluate(contractOf({ ...extra, mode: 'enforce' }), goodFacts(facts));
+    expect(observe).toEqual(enforce);
+  });
+});
+
+describe('decide: every combination of three verdicts', () => {
+  const verdicts: Verdict[] = ['pass', 'warn', 'fail', 'unknown', 'pending', 'approve-ci'];
+  const names = ['accepted_issue', 'size', 'protected_paths'] as const;
+  const combos = verdicts.flatMap((a) => verdicts.flatMap((b) => verdicts.map((c) => [a, b, c] as const)));
+  const build = (combo: readonly Verdict[]): RuleResult[] => combo.map((v, i) => result(names[i] as (typeof names)[number], v, `${names[i]} is ${v}`));
+  const expected = (combo: readonly Verdict[]): Decision['status'] =>
+    combo.includes('fail') ? 'needs-work'
+      : combo.includes('approve-ci') ? 'approve-ci'
+      : combo.includes('pending') || combo.includes('unknown') ? 'checking'
+      : 'eligible';
+
+  test.each(combos)('%s, %s, %s', (...combo) => {
+    const decision = decide(build(combo));
+    expect(decision.status).toBe(expected(combo));
+    // The three rules that matter most, as invariants:
+    if (decision.status === 'eligible') expect(combo.every((v) => v === 'pass' || v === 'warn')).toBe(true);
+    if (!combo.includes('fail')) expect(decision.status).not.toBe('needs-work'); // never blame without a failure
+    expect(decision.warnings).toHaveLength(combo.filter((v) => v === 'warn').length);
+  });
+
+  test('reasons list exactly what the status is about', () => {
+    expect(decide(build(['fail', 'fail', 'pass'])).reasons).toEqual(['accepted_issue is fail', 'size is fail']);
+    expect(decide(build(['approve-ci', 'pending', 'unknown'])).reasons).toEqual(['accepted_issue is approve-ci']);
+    expect(decide(build(['pending', 'pass', 'unknown'])).reasons).toEqual([
+      'accepted_issue is pending',
+      'protected_paths is unknown This is not a problem with your pull request.',
+    ]);
+  });
+});
+
+test('an unknown fact in an exemption never gives needs-work', () => {
+  const merged = contractOf({ exempt: { merged_prs: 2 } });
+  const decision = evaluate(merged, makeFacts({ authorMergedPrs: unknownFact('x') }));
+  expect(decision.status).not.toBe('needs-work');
+});

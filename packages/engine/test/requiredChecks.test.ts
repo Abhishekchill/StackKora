@@ -23,8 +23,12 @@ const held = (extra: Partial<WorkflowRun> = {}): WorkflowRun => ({
   conclusion: 'action_required',
   ...extra,
 });
-const check = (required: ReturnType<typeof need>, checkRuns: CheckRun[], workflowRuns: WorkflowRun[] = []) =>
-  checkRequiredChecks(required, makeFacts({ ci: known({ checkRuns, workflowRuns }) }));
+const check = (
+  checks: ReturnType<typeof need>,
+  checkRuns: CheckRun[],
+  workflowRuns: WorkflowRun[] = [],
+  allow_skipped = false,
+) => checkRequiredChecks({ checks, allow_skipped }, makeFacts({ ci: known({ checkRuns, workflowRuns }) }));
 
 describe('pass', () => {
   test('when every required check succeeded on the latest commit', () => {
@@ -34,8 +38,8 @@ describe('pass', () => {
       reason: 'All required checks passed: "test", "lint".',
     });
   });
-  test.each(['neutral', 'skipped'] as const)('%s counts as passing, as it does for GitHub itself', (conclusion) => {
-    expect(check(need('test'), [run('test', conclusion)]).verdict).toBe('pass');
+  test('neutral counts as passing, as it does for GitHub itself', () => {
+    expect(check(need('test'), [run('test', 'neutral')]).verdict).toBe('pass');
   });
   test('with no required checks, even a held workflow does not matter', () => {
     expect(check([], [], [held()])).toEqual({ rule: 'required_checks', verdict: 'pass', reason: 'No checks are required.' });
@@ -168,8 +172,49 @@ describe('pending, never a pass', () => {
   });
 });
 
+describe('skipped checks', () => {
+  test('a skipped required check did not run, so it is pending, not a pass', () => {
+    expect(check(need('test'), [run('test', 'skipped')])).toEqual({
+      rule: 'required_checks',
+      verdict: 'pending',
+      reason: 'The required check "test" was skipped, so it didn\'t run. Ask a maintainer if it should be allowed to skip.',
+    });
+  });
+  test('several skipped checks', () => {
+    expect(check(need('test', 'lint'), [run('test', 'skipped'), run('lint', 'skipped')]).reason).toBe(
+      'The required checks "test", "lint" were skipped, so they didn\'t run. Ask a maintainer if they should be allowed to skip.',
+    );
+  });
+  test('allow_skipped makes a skipped check count as passing', () => {
+    expect(check(need('test'), [run('test', 'skipped')], [], true)).toEqual({
+      rule: 'required_checks',
+      verdict: 'pass',
+      reason: 'All required checks passed: "test".',
+    });
+  });
+  test('allow_skipped does not excuse a missing, running or failed check', () => {
+    expect(check(need('test', 'lint'), [run('test', 'skipped')], [], true).verdict).toBe('pending');
+    expect(check(need('test', 'lint'), [run('test', 'skipped'), run('lint', null)], [], true).verdict).toBe('pending');
+    expect(check(need('test', 'lint'), [run('test', 'skipped'), run('lint', 'failure')], [], true).verdict).toBe('fail');
+  });
+  test('the latest result decides: skipped then success passes, success then skipped is pending', () => {
+    expect(check(need('test'), [run('test', 'skipped'), run('test', 'success')]).verdict).toBe('pass');
+    expect(check(need('test'), [run('test', 'success'), run('test', 'skipped')]).verdict).toBe('pending');
+  });
+  test('a failure still outranks a skipped check', () => {
+    expect(check(need('test', 'lint'), [run('test', 'skipped'), run('lint', 'failure')]).verdict).toBe('fail');
+  });
+  test('skipped is said alongside missing and running checks', () => {
+    expect(check(need('a', 'b', 'c'), [run('a', 'skipped'), run('b', null)]).reason).toBe(
+      'No result yet from the expected CI app on the latest commit for: "c". The required check "a" was skipped, so it didn\'t run. Ask a maintainer if it should be allowed to skip. Still running: "b". If checks never start, push a new commit or ask a maintainer. Wait for the checks to finish.',
+    );
+  });
+});
+
 test('unreadable CI is unknown, never a pass', () => {
-  expect(checkRequiredChecks(need('test'), makeFacts({ ci: unknownFact('Could not read the CI results.') }))).toEqual({
+  expect(
+    checkRequiredChecks({ checks: need('test'), allow_skipped: false }, makeFacts({ ci: unknownFact('Could not read the CI results.') })),
+  ).toEqual({
     rule: 'required_checks',
     verdict: 'unknown',
     reason: 'Could not read the CI results.',

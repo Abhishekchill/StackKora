@@ -58,12 +58,16 @@ const fresh = <T>(items: readonly T[]) => () => [...items];
  * or given settings. An empty value is an error, not a silent "off". The result
  * is null when the rule is off.
  */
-function rule<T extends z.ZodType>(inner: T, whenMissing: unknown): z.ZodType<z.output<T> | null> {
+function rule<T extends z.ZodType>(
+  inner: T,
+  whenMissing: unknown,
+  shorthand: (v: unknown) => unknown = (v) => v,
+): z.ZodType<z.output<T> | null> {
   const off = (v: unknown) => v === 'off' || v === false;
   const on = (v: unknown) => v === 'on' || v === true;
   // preprocess types its output as unknown, so the type is restored here.
   return z.preprocess(
-    (v) => (v === undefined ? whenMissing : off(v) ? null : on(v) ? {} : v === null ? undefined : v),
+    (v) => (v === undefined ? whenMissing : off(v) ? null : on(v) ? {} : v === null ? undefined : shorthand(v)),
     inner.nullable(),
   ) as unknown as z.ZodType<z.output<T> | null>;
 }
@@ -117,11 +121,20 @@ const contractSchema = z.strictObject({
       accepted_issue: rule(settings({ label: text(50, 'must be a label name of 1 to 50 characters.').default('accepted') }), {}),
       size: rule(settings({ max_files: whole(1, 100_000).default(20), max_lines: whole(1, 100_000).default(600) }), {}),
       protected_paths: rule(patterns('must be "off" or a list of path patterns.'), ['.github/workflows/**']),
+      // A plain list is shorthand for { checks: [...] }.
       required_checks: rule(
-        z
-          .array(requiredCheck, { error: 'must be "off" or a list of checks.' })
-          .max(30, { error: 'at most 30 checks.' }),
-        [],
+        z.strictObject(
+          {
+            checks: z
+              .array(requiredCheck, { error: 'must be a list of checks.' })
+              .max(30, { error: 'at most 30 checks.' })
+              .default(fresh([])),
+            allow_skipped: z.boolean({ error: 'must be true or false.' }).default(false),
+          },
+          { error: 'must be "off", a list of checks, or settings with "checks" and "allow_skipped".' },
+        ),
+        {},
+        (v) => (Array.isArray(v) ? { checks: v } : v),
       ),
       tests_changed: rule(
         settings({
