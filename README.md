@@ -48,4 +48,10 @@ pnpm test
 pnpm lint
 ```
 
+You can already check a contract file:
+
+```bash
+pnpm stackkora validate path/to/stackkora.yml
+```
+
 More detail: [docs/FOUNDATION.md](docs/FOUNDATION.md).

@@ -13,7 +13,7 @@ Read it before planning any work. It is the source of truth for scope.
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
   rules (done), 4 combining rules into a decision
-  (done), 5 the queue (done), then the CLI (`validate`, `backtest`). The database
+  (done), 5 the queue (done), 6 the CLI: `validate` (done), then `backtest`. The database
   starts Phase 3b.
 
 Update this section when a decision is made or a phase ends. Record decisions in
@@ -71,6 +71,8 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
 - `pnpm typecheck`
 - `pnpm test`
 - `pnpm lint`
+- `pnpm stackkora validate <file>` checks a contract file (exit 0 valid, 1 invalid,
+  2 could not run).
 
 There is nothing to run yet. TypeScript stays on 6.0 until typescript-eslint
 supports 7.

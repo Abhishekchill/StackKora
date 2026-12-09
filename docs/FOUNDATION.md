@@ -44,6 +44,7 @@ Decided by the owner on 8 December 2026.
 - GitLab and Forgejo
 - Security-report triage
 - A web dashboard
+- Stale `ready` PRs: a `ready` PR untouched for N days (`stale_after_days`) loses its slot, so an abandoned PR cannot block a slot forever
 
 ### Not planned
 
@@ -117,6 +118,7 @@ Competing PRs only trigger a warning, because a hard block would let a careless 
 - A returning PR never pushes out a `ready` PR. If all slots are full it goes to the front of `waiting`.
 - If a project lowers `review_slots`, the latest `ready` PRs go back to `waiting`.
 - Exempt PRs use no slot and never appear in the queue.
+- Known gap: a `ready` PR that is abandoned keeps its slot until it leaves. `stale_after_days` (see "Later") will fix this.
 - The queue is a pure function: the current time is passed in, and the same input always gives the same output.
 
 ### The contract file
@@ -307,6 +309,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 11 | One exempt list; a `[bot]` name matches only a Bot account | Bots need an exemption from the size rule, and one list is simpler | A person cannot be named like a bot to get in | Accepted |
 | 12 | A skipped required check is pending; `rules.required_checks.allow_skipped` allows it | A skipped check did not run, so it proves nothing | Projects that skip tests on docs-only PRs must opt in | Accepted |
 | 13 | Write access exempts, not the GitHub role: MEMBER and COLLABORATOR alone do not; an exemption that cannot be read gives `checking` | In an organisation real maintainers show as MEMBER, but MEMBER also covers people with no repository access. Never blame a possibly trusted author for an unreadable fact | Needs a fact that may cost an extra GitHub request per author | Accepted |
+| 14 | The contract is read as YAML 1.2, at most 32 KiB, one document, with no anchors, aliases or tags | A contract is tiny. Aliases and tags are how parser attacks and surprises are built, and YAML 1.1 would turn `no` into `false` and quietly switch a rule off | Authors cannot reuse a block with an anchor | Accepted |
 
 ## GitHub assumptions to test
 

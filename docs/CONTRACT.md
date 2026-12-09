@@ -6,9 +6,25 @@ settings are errors, so a typo is reported instead of ignored.
 A file with a newer `version` than this StackKora supports gets one error telling
 the author to update StackKora or use the supported version.
 
-The engine checks a contract that has already been read from YAML
-(`parseContract` in `packages/engine/src/contract.ts`). Reading the file and
-limiting its size come with the reader, in a later stage.
+## Reading the file
+
+`parseContractText` (in `packages/engine`) reads the bytes of the file, and
+`stackkora validate <file>` runs it from the command line. A file is refused when
+it:
+- is larger than **32 KiB** (counted in bytes; only the start of a bigger file is read),
+- is not valid UTF-8, or has a control character other than tab and line breaks,
+- has more than one YAML document,
+- uses **anchors, aliases or tags** (words starting with `&`, `*` or `!`),
+- lists a setting twice, or uses a list or map as a setting name,
+- is not valid YAML.
+
+It is read as **YAML 1.2**, so `off`, `on`, `no` and `yes` are plain words, not
+booleans, and `010` is ten. YAML mistakes are explained in plain words with a
+line and column, and never by repeating the text of the file. After that the
+settings are checked, as below.
+
+`stackkora validate` exits with 0 for a valid file, 1 for an invalid one, and 2
+when it cannot run (wrong usage, or a file it cannot read).
 
 ## Settings and defaults
 

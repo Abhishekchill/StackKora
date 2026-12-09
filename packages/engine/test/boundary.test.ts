@@ -20,6 +20,10 @@ test.each([
   expect(await brokenRules(code)).toContain(rule);
 });
 
+test('engine code may import yaml', async () => {
+  expect(await brokenRules("import { parse } from 'yaml'; export const p = parse;")).toEqual([]);
+});
+
 test('engine code may import zod', async () => {
   expect(await brokenRules("import { z } from 'zod'; export const s = z.string();")).toEqual([]);
 });

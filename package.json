@@ -10,7 +10,8 @@
   "scripts": {
     "typecheck": "tsc",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "stackkora": "node apps/cli/src/cli.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

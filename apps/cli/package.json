@@ -1,5 +1,8 @@
 {
   "name": "@stackkora/cli",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@stackkora/engine": "workspace:*"
+  }
 }
