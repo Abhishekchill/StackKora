@@ -5,6 +5,7 @@ export {
   known,
   unknownFact,
   type CheckRun,
+  type CommitStatus,
   type FileChange,
   type Fact,
   type LinkedIssue,

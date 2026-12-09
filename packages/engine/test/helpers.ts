@@ -26,6 +26,7 @@ export function makeFacts(overrides: Partial<PullRequestFacts> = {}): PullReques
     headSha: 'sha-new',
     baseBranch: 'main',
     defaultBranch: 'main',
+    title: known('A title'),
     body: known(''),
     size: sized(1, 1, 0),
     changedFiles: known(['src/a.ts']),

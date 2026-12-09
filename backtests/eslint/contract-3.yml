@@ -1,0 +1,45 @@
+# Third eslint contract: contract-2.yml plus title_prefixes only. Written ONLY from ESLint's own contribution pages (read from
+# docs/src/contribute/ in eslint/eslint on 9 December 2026). Not an official ESLint file.
+# eslint was already backtested with contract.yml, so this project is "seen": its numbers
+# are not a held-out test.
+version: 1
+mode: observe
+rules:
+  # work-on-issue.md: "Issues that are ready for pull requests have the `accepted` label, which
+  #   indicates that the team has agreed to accept a pull request. Please do not send pull
+  #   requests for issues that have not been marked as accepted."
+  # pull-requests.md: "**Exceptions:** Small changes, such as bug fixes, documentation updates,
+  #   or package upgrades don't require an issue."
+  # The pages give no number for "small". 50 changed lines is MY choice, made before this run
+  # and not changed after it. A bug fix, doc update or upgrade over 50 lines still needs an issue.
+  accepted_issue:
+    label: accepted
+    required_when:
+      min_changed_lines: 50
+      # NEW in this run (and the only change from contract-2.yml). pull-requests.md: "`feat` - either
+      #   for a backwards-compatible enhancement or for a rule change that adds reported problems."
+      #   A feature is not one of the "small changes, such as bug fixes, documentation updates, or
+      #   package upgrades" that "don't require an issue", so any `feat` title needs one.
+      title_prefixes: ["feat"]
+
+  # pull-requests.md: "Large pull requests with multiple unrelated changes may be closed
+  #   without merging." No number is given, so there is no size limit to check.
+  size: off
+
+  # Nothing in the pages says which paths need a maintainer.
+  protected_paths: off
+
+  # pull-requests.md: "We cannot merge pull requests that fail the CI build for any reason."
+  # No check name is given, so no check can be named.
+  required_checks: off
+
+  # pull-requests.md: "All changes must be accompanied by tests, even if the feature you're
+  #   working on previously had no tests." Docs, config and dotfiles are not tested by default.
+  tests_changed: on
+
+  # ai-policy.md: "If you use AI to generate an issue or a pull request, you must clearly
+  #   disclose this in your submission." No marker line is prescribed, and it applies only when
+  #   AI was used, so this rule cannot check it.
+  ai_disclosure: off
+
+  competing_pr: off

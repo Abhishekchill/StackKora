@@ -1,5 +1,5 @@
-# Held-out test. Written ONLY from mui/material-ui's CONTRIBUTING.md and its label list, read on
-# 9 December 2026, before any mui result was seen. Not an official MUI file.
+# Held-out test. Written ONLY from mui/material-ui's CONTRIBUTING.md, its label list and its branch
+# ruleset (the required checks), read on 9 December 2026, before any mui result was seen. Not an official MUI file.
 # The contract is not to be changed after the run.
 version: 1
 mode: observe
@@ -18,11 +18,33 @@ rules:
   # Nothing in CONTRIBUTING.md names a protected path.
   protected_paths: off
 
-  # CONTRIBUTING.md: "We will only merge a PR when all tests pass", with checks named
-  #   `ci/circleci: test_static`, `test_unit-1`, `test_browser`, ... These are CircleCI commit
-  #   statuses, not GitHub check runs, and StackKora reads check runs and workflow runs only.
-  #   Listing them would make every PR "pending" for ever, so the rule stays off.
-  required_checks: off
+  # CONTRIBUTING.md: "We will only merge a PR when all tests pass." The check names in
+  #   CONTRIBUTING.md are out of date (it says `test_unit-1`). The real list is the project's own
+  #   branch ruleset for `master` (GET /repos/mui/material-ui/rules/branches/master, rule
+  #   `required_status_checks`), read on 9 December 2026. It is configuration, not a result of any
+  #   PR. Every context in it is listed here, none left out and none added:
+  #   - the ten `ci/circleci: ...` contexts and `argos`, `deploy/netlify` are commit statuses;
+  #   - the three `test-dev (...)` contexts are GitHub Actions check runs (integration 15368).
+  #   CircleCI statuses are created by a User account (a maintainer; which one varies), so they
+  #   need no `creators`. Argos and Netlify are bots, so they are named (their creator names
+  #   were read from one commit's status list).
+  required_checks:
+    checks:
+      - { name: "ci/circleci: test_e2e_website", status: true }
+      - { name: "ci/circleci: test_lint", status: true }
+      - { name: "ci/circleci: test_static", status: true }
+      - { name: "ci/circleci: test_types", status: true }
+      - { name: "ci/circleci: test_bundle_size_monitor", status: true }
+      - { name: "ci/circleci: test_browser", status: true }
+      - { name: "ci/circleci: test_e2e", status: true }
+      - { name: "ci/circleci: test_unit", status: true }
+      - { name: "ci/circleci: test_regressions", status: true }
+      - { name: "ci/circleci: test_browser_legacy", status: true }
+      - { name: "argos", status: true, creators: ["argos-ci[bot]"] }
+      - { name: "deploy/netlify", status: true, creators: ["netlify[bot]"] }
+      - { name: "test-dev (ubuntu-latest)", app_id: 15368 }
+      - { name: "test-dev (macos-latest)", app_id: 15368 }
+      - { name: "test-dev (windows-latest)", app_id: 15368 }
 
   # CONTRIBUTING.md: "If adding new features or modifying existing ones, you've included tests to
   #   confirm the new behavior." (The label `PR: needs test` exists for the same reason.)

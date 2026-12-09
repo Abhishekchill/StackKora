@@ -74,10 +74,10 @@ of settings. An empty value such as `size:` is an error, not "off".
 
 | Rule | Default | Settings |
 | --- | --- | --- |
-| `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters). `required_when`: an issue is needed only when the PR changes at least `min_changed_lines` lines (additions plus deletions, 1 to 100000) and/or touches one of `paths`; either one is enough. Default: always needed |
+| `accepted_issue` | on | `label` (`accepted`, 1 to 50 characters). `required_when`: an issue is needed only when the PR changes at least `min_changed_lines` lines (additions plus deletions, 1 to 100000) and/or touches one of `paths` and/or has a title starting with one of `title_prefixes`; any one is enough. Default: always needed |
 | `size` | on | `max_files` (`20`), `max_lines` (`600`), each 1 to 100000. `ignore`: paths not counted (default below) |
 | `protected_paths` | `[".github/workflows/**"]` | A list of up to 50 path patterns, or `off`. A match does not fail the PR: it gives `maintainer-review` (see below) |
-| `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app). `allow_skipped` (`false`). `when_paths`: the checks are required only if the PR changes at least one of these paths (default: always). A check can have its own `when_paths`, which wins. A plain list is shorthand for `{ checks: [...] }` |
+| `required_checks` | none required | `checks`: up to 30 entries (a name means a GitHub Actions check; `{ name, app_id }` names another CI app; `{ name, status: true }` is a commit status, see below). `allow_skipped` (`false`). `when_paths`: the checks are required only if the PR changes at least one of these paths (default: always). A check can have its own `when_paths`, which wins. A plain list is shorthand for `{ checks: [...] }` |
 | `tests_changed` | off | `test_paths`, `ignore_paths` and `source_paths`, lists of patterns |
 | `ai_disclosure` | off | `marker` (`AI use:`) |
 | `competing_pr` | `warn` | `warn` or `off`. It never blocks |
@@ -94,13 +94,22 @@ count everything.
 ### When an issue is needed (`accepted_issue.required_when`)
 
 Many projects say that small changes (typo fixes, docs, package upgrades) need no
-issue. With `required_when`, a PR that is under `min_changed_lines` **and** touches
-none of `paths` needs no issue, and the rule passes with a reason saying why. It is
+issue. With `required_when`, a PR that is under `min_changed_lines`, touches
+none of `paths` **and** has no title starting with `title_prefixes` needs no issue, and the rule passes with a reason saying why. It is
 not checked further then: a small PR that links an unlabelled issue passes, so merging
 it can close that issue. A PR over the threshold or touching a listed path is checked
 as always (every linked issue open and labelled). If a fact needed to decide cannot be
 read, the result is "unknown", unless the other condition already makes an issue
 necessary. Lines count every file, including `size.ignore` paths.
+
+`title_prefixes` (for example `["feat"]`) are Conventional Commit types, matched
+against the PR title: `feat: x`, `feat(scope): x` and `feat!: x` all have the type
+`feat`; capitals do not matter; `feature: x` is a different type; a title that is not in
+that form matches nothing. **A contributor can mislabel a title** (call a feature a
+"fix") **to skip the issue. This stops low effort, not determined people**: a maintainer
+still sees the PR and can ask for an issue. In a backtest the title is the one the PR
+had when it ended, found from its rename events; if that history cannot be read, the
+result is "unknown".
 
 ### Required checks that depend on paths (`when_paths`)
 
@@ -109,6 +118,31 @@ A docs-only PR then has no such check, and waiting for it would wait forever.
 With `when_paths`, a PR that changes none of those paths does not need the check,
 and the rule passes with "No required check applies to the files this PR changes."
 If the list of changed files cannot be read, the result is "unknown", never a pass.
+
+### Commit statuses (`status: true`)
+
+CircleCI, Jenkins and others report a *commit status* (`ci/circleci: test_unit`), not a
+GitHub check run. Write `{ name: "ci/circleci: test_unit", status: true }`. A status check
+has no `app_id`; it can have `when_paths` and `creators`.
+
+A status counts only if **all** of these hold (the reasons are in `EXPERIMENTS.md`):
+
+1. It is on the PR's **latest commit**, read from the **base repository** only. A status set on a
+   fork's copy of the commit is never read.
+2. Its context equals `name` exactly (capitals matter).
+3. Its creator is trusted: one of `creators` (a list of user names, not case sensitive) if you set it,
+   otherwise any **User** account. A Bot, or a deleted account, is not trusted unless you list it.
+   A bot CI is named: `{ name: "argos", status: true, creators: ["argos-ci[bot]"] }`.
+4. Of the trusted statuses with that name, the one with the highest id is current: `success`
+   passes, `pending` is running, `failure` and `error` fail.
+
+Why a User by default: a workflow using the repository token posts as `github-actions[bot]`,
+which is where a faked "success" could come from. A status from an untrusted creator is ignored,
+and the reason says so. A check run with the same name never counts for a status check, and a
+status never counts for a check run.
+
+GitHub keeps commit statuses only about 90 days (check runs last longer). In a backtest,
+a commit with no status at all is "unknown" (they may have expired), not a missing check.
 
 ### Protected paths and `maintainer-review`
 

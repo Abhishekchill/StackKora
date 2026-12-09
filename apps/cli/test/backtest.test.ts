@@ -144,6 +144,34 @@ describe('--dry-run', () => {
     expect(r.s.written.size).toBe(0);
   });
 
+  it('says what a commit-status check costs, and that statuses are kept only about 90 days', async () => {
+    const statusOnly = file('dry3.yml', 'version: 1\nrules:\n  required_checks:\n    - { name: "ci/x", status: true }\n');
+    const text = (await bt(['o/r', '--contract', statusOnly, '--dry-run'])).out.join('\n');
+    expect(text).toContain('Commit statuses (base repository only): 1 request');
+    expect(text).toContain('Check runs and workflow runs: none');
+    expect(text).toMatch(/kept about 90 days/);
+    expect(text).toMatch(/ended before \d{4}-\d{2}-\d{2}/);
+    const runOnly = file('dry4.yml', 'version: 1\nrules:\n  required_checks:\n    - { name: run, app_id: 15368 }\n');
+    const text2 = (await bt(['o/r', '--contract', runOnly, '--dry-run'])).out.join('\n');
+    expect(text2).toContain('Check runs and workflow runs: 2 requests');
+    expect(text2).toContain('Commit statuses: none');
+    expect(text2).not.toMatch(/90 days/);
+    const both = file('dry5.yml', 'version: 1\nrules:\n  required_checks:\n    - { name: run, app_id: 15368 }\n    - { name: "ci/x", status: true }\n');
+    const text3 = (await bt(['o/r', '--contract', both, '--dry-run'])).out.join('\n');
+    expect(text3).toContain('Check runs and workflow runs: 2 requests');
+    expect(text3).toContain('Commit statuses (base repository only): 1 request');
+    const n = (t: string) => Number(/up to (\d+) requests/.exec(t)?.[1]);
+    expect(n(text3)).toBeGreaterThan(n(text2));
+    expect(n(text2)).toBeGreaterThan(n(text));
+  });
+
+  it('does not warn about the 90 days when the window is shorter than that', async () => {
+    const statusOnly = file('dry6.yml', 'version: 1\nrules:\n  required_checks:\n    - { name: "ci/x", status: true }\n');
+    const text = (await bt(['o/r', '--contract', statusOnly, '--dry-run', '--since', '2026-11-20'])).out.join('\n');
+    expect(text).toContain('Commit statuses (base repository only): 1 request');
+    expect(text).not.toMatch(/90 days/);
+  });
+
   it('says which rules cost extra requests, and drops the merged-PR search under --no-exemptions', async () => {
     const contract = file('dry2.yml', 'version: 1\nrules:\n  required_checks:\n    - { name: run, app_id: 15368 }\nexempt:\n  merged_prs: 2\n');
     const a = (await bt(['o/r', '--contract', contract, '--dry-run'])).out.join('\n');

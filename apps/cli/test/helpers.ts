@@ -28,6 +28,7 @@ export function factsOf(overrides: Partial<PullRequestFacts> = {}): PullRequestF
     headSha: 'a'.repeat(40),
     baseBranch: 'main',
     defaultBranch: 'main',
+    title: known('A title'),
     body: known('AI use: none'),
     size: sized(1, 1, 0),
     changedFiles: known(['src/a.ts']),

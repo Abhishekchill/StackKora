@@ -60,7 +60,7 @@ describe('rules.required_checks.when_paths', () => {
   const checks = (value: unknown) => ok({ version: 1, rules: { required_checks: value } }).rules.required_checks;
 
   test('not set by default, on the rule or on a check', () => {
-    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368, when_paths: null }], allow_skipped: false, when_paths: null });
+    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368, status: false, creators: null, when_paths: null }], allow_skipped: false, when_paths: null });
   });
 
   test('on the rule: applies to every check', () => {

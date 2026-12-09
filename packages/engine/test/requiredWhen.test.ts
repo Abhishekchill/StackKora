@@ -4,12 +4,12 @@ import { known, unknownFact, type LinkedIssue } from '../src/facts.ts';
 import { checkAcceptedIssue } from '../src/rules/acceptedIssue.ts';
 import { makeFacts, sized } from './helpers.ts';
 
-type When = { min_changed_lines: number | null; paths: string[] | null };
+type When = { min_changed_lines: number | null; paths: string[] | null; title_prefixes: string[] | null };
 const run = (required_when: When | null, overrides = {}, issues: LinkedIssue[] = []) =>
   checkAcceptedIssue({ label: 'accepted', required_when }, makeFacts({ linkedIssues: known(issues), ...overrides }));
-const lines = { min_changed_lines: 50, paths: null };
-const paths = { min_changed_lines: null, paths: ['lib/**', 'src/core/**'] };
-const both = { min_changed_lines: 50, paths: ['lib/**'] };
+const lines = { min_changed_lines: 50, paths: null, title_prefixes: null };
+const paths = { min_changed_lines: null, paths: ['lib/**', 'src/core/**'], title_prefixes: null };
+const both = { min_changed_lines: 50, paths: ['lib/**'], title_prefixes: null };
 
 describe('required_when: when no issue is needed', () => {
   test('without required_when, an issue is always needed', () => {
@@ -65,7 +65,7 @@ describe('required_when: when no issue is needed', () => {
   });
 
   test('paths match capitals and dotfiles like every other path setting', () => {
-    expect(run({ min_changed_lines: null, paths: ['.github/**'] }, { changedFiles: known(['.GitHub/x.yml']) }).verdict).toBe('fail');
+    expect(run({ min_changed_lines: null, paths: ['.github/**'], title_prefixes: null }, { changedFiles: known(['.GitHub/x.yml']) }).verdict).toBe('fail');
   });
 });
 
@@ -110,13 +110,13 @@ describe('required_when in the contract', () => {
   });
 
   test('takes a line threshold, paths, or both', () => {
-    expect(okRule({ required_when: { min_changed_lines: 30 } })?.required_when).toEqual({ min_changed_lines: 30, paths: null });
-    expect(okRule({ required_when: { paths: ['lib/**'] } })?.required_when).toEqual({ min_changed_lines: null, paths: ['lib/**'] });
-    expect(okRule({ required_when: { min_changed_lines: 30, paths: ['lib/**'] } })?.required_when).toEqual({ min_changed_lines: 30, paths: ['lib/**'] });
+    expect(okRule({ required_when: { min_changed_lines: 30 } })?.required_when).toEqual({ min_changed_lines: 30, paths: null, title_prefixes: null });
+    expect(okRule({ required_when: { paths: ['lib/**'] } })?.required_when).toEqual({ min_changed_lines: null, paths: ['lib/**'], title_prefixes: null });
+    expect(okRule({ required_when: { min_changed_lines: 30, paths: ['lib/**'] } })?.required_when).toEqual({ min_changed_lines: 30, paths: ['lib/**'], title_prefixes: null });
   });
 
   test('needs at least one of them', () => {
-    expect(errorsOf({ required_when: {} })).toEqual(['rules.accepted_issue.required_when: needs "min_changed_lines" or "paths".']);
+    expect(errorsOf({ required_when: {} })).toEqual(['rules.accepted_issue.required_when: needs "min_changed_lines", "paths" or "title_prefixes".']);
   });
 
   test('rejects bad values and unknown names', () => {

@@ -58,7 +58,7 @@ describe('defaults', () => {
 test('the parsed contract has real types, not unknown', () => {
   const { rules } = ok({ version: 1 });
   const size: { max_files: number; max_lines: number } | null = rules.size;
-  const checks: { checks: { name: string; app_id: number }[]; allow_skipped: boolean; when_paths: string[] | null } | null = rules.required_checks;
+  const checks: { checks: { name: string; app_id: number | null }[]; allow_skipped: boolean; when_paths: string[] | null } | null = rules.required_checks;
   expect(size).not.toBeNull();
   expect(checks).toEqual({ checks: [], allow_skipped: false, when_paths: null });
 });
@@ -233,14 +233,14 @@ describe('required_checks', () => {
   const checks = (required_checks: unknown) => ok({ version: 1, rules: { required_checks } }).rules.required_checks;
 
   test('a plain list is shorthand, and a plain name means a GitHub Actions check', () => {
-    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368, when_paths: null }], allow_skipped: false, when_paths: null });
+    expect(checks(['test'])).toEqual({ checks: [{ name: 'test', app_id: 15368, status: false, creators: null, when_paths: null }], allow_skipped: false, when_paths: null });
   });
   test('another CI app is named by its ID', () => {
-    expect(checks([{ name: 'build', app_id: 1234 }])?.checks).toEqual([{ name: 'build', app_id: 1234, when_paths: null }]);
+    expect(checks([{ name: 'build', app_id: 1234 }])?.checks).toEqual([{ name: 'build', app_id: 1234, status: false, creators: null, when_paths: null }]);
   });
   test('the full form can allow skipped checks', () => {
     expect(checks({ checks: ['test'], allow_skipped: true })).toEqual({
-      checks: [{ name: 'test', app_id: 15368, when_paths: null }],
+      checks: [{ name: 'test', app_id: 15368, status: false, creators: null, when_paths: null }],
       allow_skipped: true,
       when_paths: null,
     });

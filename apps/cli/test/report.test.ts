@@ -202,6 +202,17 @@ describe('the report', () => {
     for (const word of ['CI', 'rebuilt', 'excluded', '7 to 10 months', 'not random', 'competing']) expect(limits).toContain(word);
   });
 
+  it('describes a status check and its creators, and warns that statuses expire', () => {
+    const contract = contractOf({ competing_pr: 'off', required_checks: [{ name: 'ci/x', status: true }, { name: 'argos', status: true, creators: ['argos-ci[bot]'] }, 'test'] });
+    const text = describeRules(contract, (t) => t).join('\n');
+    expect(text).toContain('ci/x (commit status from any User account)');
+    expect(text).toContain('argos (commit status from argos-ci[bot])');
+    expect(text).toContain('test (app 15368)');
+    const report = renderReport(base([], { contract }));
+    expect(report).toContain('Commit statuses are kept by GitHub for about 90 days');
+    expect(renderReport(base([]))).not.toContain('Commit statuses are kept');
+  });
+
   it('warns about CI when the window is old', () => {
     expect(renderReport(base([], { oldWindow: true }))).toContain('mostly be unknown');
     expect(renderReport(base([]))).not.toContain('mostly be unknown');
@@ -272,6 +283,10 @@ describe('describeRules', () => {
     expect(both).toContain('labelled "ok" (needed only when the PR changes at least 40 lines or one of lib/**)');
     const lines = describeRules(contractOf({ accepted_issue: { required_when: { min_changed_lines: 40 } } }), (t) => t).join('\n');
     expect(lines).toContain('(needed only when the PR changes at least 40 lines)');
+    const title = describeRules(contractOf({ accepted_issue: { required_when: { title_prefixes: ['feat', 'perf'] } } }), (t) => t).join('\n');
+    expect(title).toContain('(needed only when the PR changes a title starting with feat, perf)');
+    const all = describeRules(contractOf({ accepted_issue: { required_when: { min_changed_lines: 9, paths: ['a/**'], title_prefixes: ['feat'] } } }), (t) => t).join('\n');
+    expect(all).toContain('at least 9 lines or one of a/** or a title starting with feat)');
     expect(describeRules(contractOf({ accepted_issue: 'on' }), (t) => t).join('\n')).not.toContain('needed only');
   });
 

@@ -1,4 +1,5 @@
 import type { PullRequestFacts } from '../facts.ts';
+import { conventionalType } from '../conventional.ts';
 import { matchesAny } from '../paths.ts';
 import { count, listSome, quote, quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
@@ -85,6 +86,14 @@ function waivedBy(when: NonNullable<Settings<'accepted_issue'>['required_when']>
     else {
       if (facts.changedFiles.value.some((f) => matchesAny(when.paths ?? [], f))) return null;
       small.push(`changes none of the paths ${quoteSome(when.paths)}`);
+    }
+  }
+  if (when.title_prefixes !== null) {
+    if (!facts.title.known) missing.push(facts.title.why);
+    else {
+      const type = conventionalType(facts.title.value);
+      if (type !== null && when.title_prefixes.some((p) => p.toLowerCase() === type)) return null;
+      small.push(`has a title that does not start with ${listSome(when.title_prefixes.map(quote))}`);
     }
   }
   if (missing.length > 0) return result('accepted_issue', 'unknown', missing.join(' '));

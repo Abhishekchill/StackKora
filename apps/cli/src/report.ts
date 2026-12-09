@@ -21,7 +21,7 @@ export function describeRules(contract: Contract, escape: (text: string, max?: n
   const line = (name: string, text: string | null) => lines.push(`- \`${name}\`: ${text === null ? 'off' : escape(text, 400)}`);
   const needed = rules.accepted_issue?.required_when;
   const only = needed
-    ? ` (needed only when the PR changes ${[needed.min_changed_lines !== null && `at least ${needed.min_changed_lines} lines`, needed.paths !== null && `one of ${needed.paths.join(', ')}`].filter(Boolean).join(' or ')})`
+    ? ` (needed only when the PR changes ${[needed.min_changed_lines !== null && `at least ${needed.min_changed_lines} lines`, needed.paths !== null && `one of ${needed.paths.join(', ')}`, needed.title_prefixes !== null && `a title starting with ${needed.title_prefixes.join(', ')}`].filter(Boolean).join(' or ')})`
     : '';
   line('accepted_issue', rules.accepted_issue && `every linked issue must be open and labelled "${rules.accepted_issue.label}"${only}`);
   line(
@@ -33,7 +33,7 @@ export function describeRules(contract: Contract, escape: (text: string, max?: n
   line(
     'required_checks',
     rules.required_checks &&
-      `${rules.required_checks.checks.map((c) => `${c.name} (app ${c.app_id}${c.when_paths ? `, only when the PR changes ${c.when_paths.join(', ')}` : ''})`).join(', ') || 'none listed'}${rules.required_checks.when_paths ? `; all only when the PR changes ${rules.required_checks.when_paths.join(', ')}` : ''}${rules.required_checks.allow_skipped ? '; skipped counts as passing' : ''}`,
+      `${rules.required_checks.checks.map((c) => `${c.name} (${c.status ? `commit status from ${c.creators ? c.creators.join(', ') : 'any User account'}` : `app ${c.app_id}`}${c.when_paths ? `, only when the PR changes ${c.when_paths.join(', ')}` : ''})`).join(', ') || 'none listed'}${rules.required_checks.when_paths ? `; all only when the PR changes ${rules.required_checks.when_paths.join(', ')}` : ''}${rules.required_checks.allow_skipped ? '; skipped counts as passing' : ''}`,
   );
   line('tests_changed', rules.tests_changed && `${rules.tests_changed.source_paths ? `only files matching ${rules.tests_changed.source_paths.join(', ')} need tests` : 'code changes must come with test changes'} (test paths: ${rules.tests_changed.test_paths.join(', ')})`);
   line('ai_disclosure', rules.ai_disclosure && `the description needs a line starting "${rules.ai_disclosure.marker}"`);
@@ -252,8 +252,12 @@ export function renderReport(input: ReportInput): string {
   );
 
   add('## Limits', '');
+  const hasStatusCheck = input.contract.rules.required_checks?.checks.some((c) => c.status) ?? false;
   add(
     '- **CI expires.** GitHub drops CI results after some months (on fastify, results older than about 7 to 10 months were gone). Missing CI is unknown, never a pass, so old PRs land in "checking".',
+    ...(hasStatusCheck
+      ? ['- **Commit statuses are kept by GitHub for about 90 days**, much shorter than check runs. A required status on an older PR is missing data ("checking"), never a pass, because none set and expired cannot be told apart.']
+      : []),
     '- **History is rebuilt, not recorded.** Issue state and labels come from events before the PR ended. A description edited after the end is unknown. Labels on the PR (such as the override label) and the vouched file are not rebuilt.',
     '- **Competing PRs are not checked.** The competing PR warning would need every PR that was open at the time.',
     '- **Who is excluded.** Bots, deleted accounts, owners, members and collaborators are excluded, so these numbers describe outside contributors only. GitHub\'s role label shows today\'s role, not the role on the day.',

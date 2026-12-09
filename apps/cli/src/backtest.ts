@@ -125,10 +125,17 @@ function effectiveContract(contract: Contract, noExemptions: boolean): Contract 
   };
 }
 
-function dryRun(opts: Options, contract: Contract, since: string, io: Io): void {
-  const needsCi = contract.rules.required_checks !== null && contract.rules.required_checks.checks.length > 0;
+/** The date 90 days before `now`: commit statuses set earlier have expired. */
+export function statusHorizon(now: Date): string {
+  return new Date(now.getTime() - 90 * 86_400_000).toISOString().slice(0, 10);
+}
+
+function dryRun(opts: Options, contract: Contract, since: string, now: Date, io: Io): void {
+  const checks = contract.rules.required_checks?.checks ?? [];
+  const needsRuns = checks.some((c) => !c.status);
+  const needsStatuses = checks.some((c) => c.status);
   const needsMerged = contract.exempt.merged_prs !== null;
-  const perPr = (needsCi ? 2 : 0) + (needsMerged ? 1 : 0);
+  const perPr = (needsRuns ? 2 : 0) + (needsStatuses ? 1 : 0) + (needsMerged ? 1 : 0);
   const listing = 2 * Math.ceil(opts.limit / 25);
   const total = 3 + listing + 2 * opts.limit * perPr;
   io.out(`Dry run for ${opts.owner}/${opts.repo}. Nothing was sent to GitHub.`);
@@ -138,7 +145,12 @@ function dryRun(opts: Options, contract: Contract, since: string, io: Io): void 
   io.out('Switched off in every backtest: competing_pr (it would need every PR that was open at the time).');
   if (opts.noExemptions) io.out('--no-exemptions: exemptions are ignored.');
   io.out('What each PR costs beyond the listing:');
-  io.out(`  - CI results (check runs and workflow runs): ${needsCi ? '2 requests' : 'none, no checks are required'}`);
+  io.out(`  - Check runs and workflow runs: ${needsRuns ? '2 requests' : 'none, no check run is required'}`);
+  io.out(`  - Commit statuses${needsStatuses ? ' (base repository only): 1 request (up to 5 for a commit with hundreds)' : ': none, no status is required'}`);
+  const horizon = statusHorizon(now);
+  if (needsStatuses && since < horizon) {
+    io.out(`  - Commit statuses are kept about 90 days, so PRs that ended before ${horizon} will show those checks as missing data.`);
+  }
   io.out(needsMerged ? '  - Merged-PR count for the exemption: 1 search' : '  - No merged-PR search is needed');
   io.out('  - Issue history, files and the description: read with the listing; PRs over 100 files need more pages');
   io.out(`Estimated cost: up to ${total} requests (excluded authors cost nothing, so it is usually less).`);
@@ -194,7 +206,7 @@ export async function runBacktest(args: readonly string[], io: Io, deps: Deps): 
 
   if (opts.dryRun) {
     if (oldWindow) io.out('Warning: this window reaches back further than six months, so CI facts will mostly be unknown.');
-    dryRun(opts, contract, since, io);
+    dryRun(opts, contract, since, now, io);
     return 0;
   }
 

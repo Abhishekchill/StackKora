@@ -1,4 +1,4 @@
-import type { CheckRun, PullRequestFacts } from '../facts.ts';
+import type { CheckRun, CommitStatus, PullRequestFacts } from '../facts.ts';
 import { matchesAny } from '../paths.ts';
 import { quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
@@ -11,6 +11,19 @@ function stateOf(run: CheckRun | undefined, allowSkipped: boolean): State {
   if (run.conclusion === 'success' || run.conclusion === 'neutral') return 'ok';
   if (run.conclusion === 'skipped') return allowSkipped ? 'ok' : 'skipped';
   return run.conclusion === 'action_required' ? 'action' : 'failed';
+}
+
+function stateOfStatus(latest: CommitStatus | undefined): State {
+  if (!latest) return 'missing';
+  if (latest.state === 'success') return 'ok';
+  return latest.state === 'pending' ? 'running' : 'failed';
+}
+
+/** A creator we trust: one of `creators` if the contract lists some, otherwise any User account (not a Bot, not deleted). */
+function trusted(status: CommitStatus, creators: readonly string[] | null): boolean {
+  const { creator } = status;
+  if (creator === null) return false;
+  return creators === null ? !creator.isBot : creators.some((c) => c.toLowerCase() === creator.login.toLowerCase());
 }
 
 /**
@@ -64,14 +77,35 @@ export function checkRequiredChecks(settings: Settings<'required_checks'>, facts
       (w) => w.headSha === facts.headSha && w.status === 'completed' && w.conclusion === 'action_required',
     );
 
-    const checks = required.map(({ name, app_id }) => {
-      let latest: CheckRun | undefined;
-      for (const run of current) {
-        if (run.name === name && run.appId === app_id && (!latest || run.id > latest.id)) latest = run;
+    if (required.some((c) => c.status) && ci.statuses === undefined) {
+      return result('required_checks', 'unknown', 'The commit statuses were not read, so a required status cannot be judged.');
+    }
+    const currentStatuses = (ci.statuses ?? []).filter((s) => s.headSha === facts.headSha);
+    const ignored = new Map<string, string[]>();
+
+    const checks = required.map((check) => {
+      const { name } = check;
+      if (!check.status) {
+        let latest: CheckRun | undefined;
+        for (const run of current) {
+          if (run.name === name && run.appId === check.app_id && (!latest || run.id > latest.id)) latest = run;
+        }
+        return { name, kind: 'run' as const, state: stateOf(latest, allowSkipped) };
       }
-      return { name, state: stateOf(latest, allowSkipped) };
+      // Of the statuses with this name from a creator we trust, the highest id is the current one.
+      let latest: CommitStatus | undefined;
+      for (const s of currentStatuses) {
+        if (s.context !== name) continue;
+        if (!trusted(s, check.creators)) {
+          ignored.set(name, [...(ignored.get(name) ?? []), s.creator?.login ?? '(deleted account)']);
+          continue;
+        }
+        if (!latest || s.id > latest.id) latest = s;
+      }
+      return { name, kind: 'status' as const, state: stateOfStatus(latest) };
     });
-    const named = (pick: (state: State) => boolean) => checks.filter((c) => pick(c.state)).map((c) => c.name);
+    const named = (pick: (state: State) => boolean, kind?: 'run' | 'status') =>
+      checks.filter((c) => pick(c.state) && (kind === undefined || c.kind === kind)).map((c) => c.name);
 
     const failed = named((s) => s === 'failed');
     if (failed.length > 0) {
@@ -84,7 +118,8 @@ export function checkRequiredChecks(settings: Settings<'required_checks'>, facts
       );
     }
 
-    const waiting = named((s) => s === 'action' || (s === 'missing' && held));
+    // Only a GitHub Actions run can be held for approval, so a missing status never is.
+    const waiting = checks.filter((c) => c.state === 'action' || (c.state === 'missing' && c.kind === 'run' && held)).map((c) => c.name);
     if (waiting.length > 0) {
       return result(
         'required_checks',
@@ -93,17 +128,22 @@ export function checkRequiredChecks(settings: Settings<'required_checks'>, facts
       );
     }
 
-    const missing = named((s) => s === 'missing');
+    const missingRuns = named((s) => s === 'missing', 'run');
+    const missingStatuses = named((s) => s === 'missing', 'status');
     const skipped = named((s) => s === 'skipped');
     const running = named((s) => s === 'running');
-    if (missing.length > 0 || skipped.length > 0 || running.length > 0) {
+    const ignoredBy = [...new Set(missingStatuses.flatMap((n) => ignored.get(n) ?? []))];
+    const anyMissing = missingRuns.length > 0 || missingStatuses.length > 0;
+    if (anyMissing || skipped.length > 0 || running.length > 0) {
       const one = skipped.length === 1;
       const parts = [
-        missing.length > 0 && `No result yet from the expected CI app on the latest commit for: ${quoteSome(missing)}.`,
+        missingRuns.length > 0 && `No result yet from the expected CI app on the latest commit for: ${quoteSome(missingRuns)}.`,
+        missingStatuses.length > 0 && `No status from a trusted creator yet for: ${quoteSome(missingStatuses)}.`,
+        ignoredBy.length > 0 && `Ignored statuses with that name from ${quoteSome(ignoredBy)}.`,
         skipped.length > 0 &&
           `The required ${one ? 'check' : 'checks'} ${quoteSome(skipped)} ${one ? 'was' : 'were'} skipped, so ${one ? 'it' : 'they'} didn't run. Ask a maintainer if ${one ? 'it' : 'they'} should be allowed to skip.`,
         running.length > 0 && `Still running: ${quoteSome(running)}.`,
-        missing.length > 0 && 'If checks never start, push a new commit or ask a maintainer.',
+        anyMissing && 'If checks never start, push a new commit or ask a maintainer.',
         running.length > 0 && 'Wait for the checks to finish.',
       ];
       return result('required_checks', 'pending', parts.filter(Boolean).join(' '));

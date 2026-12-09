@@ -191,3 +191,39 @@ Why fastify: well known, medium-sized, steady outside PRs, GitHub Actions CI.
 | A run after the merge | `create_issue` on #7302's head commit started 13 seconds after the merge. Results that start after the end are dropped. |
 | Workflow run conclusions | Workflow runs can end in `startup_failure`, which the engine's type does not list. It is read as a failure; any other unknown value makes the CI fact unknown. |
 | Cost | 20 PRs (10 merged, 10 closed) with one required check and a merged-PR exemption: 34 requests, 1 GraphQL point and no core points on the live run. |
+
+## Phase 3a: commit-status experiments (9 December 2026, read-only)
+
+Why: mui/material-ui's CI is CircleCI, which reports **commit statuses** (`ci/circleci: test_unit`),
+not check runs. Everything below used `GET` only: on `mui/material-ui`, and on the sandbox
+`Abhishekchill/stackkora-sandbox` (its test app can read statuses but not write them, and the
+instruction was read-only). Scripts are not kept; the numbers are from this day.
+
+| Question | Result |
+| --- | --- |
+| Who is the creator of a status? | It depends on the CI. `argos` and `deploy/netlify` are created by one fixed account (`argos-ci[bot]`, type Bot). CircleCI's `ci/circleci: *` are created by a **User**, and not a fixed one: over 40 PRs there were 16 different accounts, all maintainers. **Within one commit, each job's status can have a different creator** (10 accounts for 10 jobs). A fork contributor (`NONE`) is never the creator of a status on the base repository. |
+| Can a creator be pinned? | For a bot such as `argos-ci[bot]`, yes. For CircleCI in mui, no: it would mean listing a maintainer pool that changes. |
+| Does a status set in a fork's copy of the commit show on the PR? | **Not proved by reading.** 77 fork PRs were checked: every one had 43 to 64 statuses on the base repository for its head commit and **0** on the fork's repository, so no example exists to look at. The sandbox's only PR (#3, from a fork) has 0 statuses on both sides and 7 check runs. What is known: a status belongs to one repository and one commit id, and setting one on the base repository needs write access there. The code therefore reads statuses **only from the base repository** (`/repos/{base}/commits/{sha}/statuses`), never from the fork. Proving the fork side needs a write (a status posted on a fork), which is an owner step on the sandbox. |
+| States | `success`, `pending`, `failure`, `error`. A failed job showed `failure`; a running one `pending`. |
+| Several statuses for one context | The list is newest first and every status has an increasing `id`, so the highest `id` for a context is its current state. |
+| How long are statuses kept? | **About 90 days.** Closed PRs up to 84 days old still had all their statuses; at 93 days and older, 0, while their check runs were still there (to at least 119 days). Statuses expire much sooner than check runs, so in a backtest a commit with **no** status at all cannot be told from one whose statuses have expired. |
+
+### How a trusted status is identified (decided before the code)
+
+A status counts for a required status check only if all of these hold:
+
+1. It was read from the **base repository's** list for the PR's latest commit.
+2. Its `context` equals the configured `name` exactly.
+3. Its creator is acceptable:
+   - If the contract lists `creators`, the creator's login must be one of them (not case sensitive).
+   - Otherwise the creator must be an account of type **User**. A Bot, or a deleted account, does not count unless listed.
+4. Of the statuses for that context that pass 1 to 3, the one with the highest `id` decides: `success` passes, `pending` is running, `failure` and `error` fail.
+
+Why a User by default: a workflow that runs with the repository token (and a privileged
+workflow that runs outsider code) posts as `github-actions[bot]`, so a Bot creator is exactly where a
+faked `success` could come from. A User creator needs a person's or an integration's own token,
+which outsiders do not have on the base repository. A bot CI (Argos, Jenkins bots) is accepted
+by naming it in `creators`. A status from someone else with the same context is ignored, not trusted.
+
+In a backtest the statuses created after the end are dropped. If a contract needs statuses and
+the commit has none at all, the CI fact is **unknown** (they may have expired), not a missing check.

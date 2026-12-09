@@ -96,22 +96,48 @@ const DEFAULT_TESTS_IGNORE = [
 const whenPaths = () =>
   patterns('must be a list of path patterns.').min(1, { error: 'needs at least one pattern.' }).nullable().default(null);
 
-const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.');
-
-const checkShape = z.strictObject(
-  { name: checkName, app_id: whole(1, 2_147_483_647).default(GITHUB_ACTIONS_APP_ID), when_paths: whenPaths() },
-  { error: 'must be a check name, or "name" with an "app_id" and optional "when_paths".' },
+// A Conventional Commit type such as "feat": letters, digits, "-" and "_", at most 30.
+const titlePrefix = z.custom<string>(
+  (v) => typeof v === 'string' && v.length >= 1 && v.length <= 30 && [...v].every((c) => /[A-Za-z0-9_-]/.test(c)),
+  { error: 'must be a type of 1 to 30 letters, digits, "-" or "_", such as "feat".' },
 );
+const titlePrefixes = () =>
+  z.array(titlePrefix, { error: 'must be a list of title prefixes.' }).min(1, { error: 'needs at least one prefix.' }).max(20, { error: 'has at most 20 prefixes.' }).nullable().default(null);
 
-const requiredCheck = z.preprocess(
-  (v) => (typeof v === 'string' ? { name: v } : v),
-  checkShape,
-) as unknown as z.ZodType<z.output<typeof checkShape>>;
+const checkName = text(100, 'must be a check name of 1 to 100 characters on one line.');
 
 const login = z.custom<string>(
   (v) => typeof v === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/.test(v),
   { error: 'must be a GitHub user name, such as "octocat".' },
 );
+
+// A check is a GitHub check run (matched by name and app id) or, with `status: true`, a commit
+// status (matched by context name and creator). A status check has no app id.
+const checkShape = z
+  .strictObject(
+    {
+      name: checkName,
+      app_id: whole(1, 2_147_483_647).nullable().default(GITHUB_ACTIONS_APP_ID),
+      status: z.boolean({ error: 'must be true or false.' }).default(false),
+      creators: z
+        .array(login, { error: 'must be a list of user names.' })
+        .min(1, { error: 'needs at least one user name.' })
+        .max(20, { error: 'has at most 20 user names.' })
+        .nullable()
+        .default(null),
+      when_paths: whenPaths(),
+    },
+    { error: 'must be a check name, or "name" with an "app_id" (or "status: true") and optional "when_paths".' },
+  )
+  .refine((v) => !(v.status && v.app_id !== null), { error: 'a status check ("status: true") has no "app_id".' })
+  .refine((v) => v.status || v.app_id !== null, { error: 'a check run needs an "app_id" (or set "status: true" for a commit status).' })
+  .refine((v) => v.status || v.creators === null, { error: '"creators" can only be set on a status check ("status: true").' });
+
+const requiredCheck = z.preprocess((v) => {
+  if (typeof v === 'string') return { name: v };
+  const isObject = typeof v === 'object' && v !== null && !Array.isArray(v);
+  return isObject && (v as { status?: unknown }).status === true && !('app_id' in v) ? { ...v, app_id: null } : v;
+}, checkShape) as unknown as z.ZodType<z.output<typeof checkShape>>;
 
 const contractSchema = z.strictObject({
   version: z.literal(SUPPORTED_VERSION, { error: `must be the number ${SUPPORTED_VERSION}.` }),
@@ -135,10 +161,12 @@ const contractSchema = z.strictObject({
           // An issue is needed only for a big PR (min_changed_lines) or one touching these paths; null means always.
           required_when: z
             .strictObject(
-              { min_changed_lines: whole(1, 100_000).nullable().default(null), paths: whenPaths() },
-              { error: 'must have "min_changed_lines" and/or "paths".' },
+              { min_changed_lines: whole(1, 100_000).nullable().default(null), paths: whenPaths(), title_prefixes: titlePrefixes() },
+              { error: 'must have "min_changed_lines", "paths" and/or "title_prefixes".' },
             )
-            .refine((v) => v.min_changed_lines !== null || v.paths !== null, { error: 'needs "min_changed_lines" or "paths".' })
+            .refine((v) => v.min_changed_lines !== null || v.paths !== null || v.title_prefixes !== null, {
+              error: 'needs "min_changed_lines", "paths" or "title_prefixes".',
+            })
             .nullable()
             .default(null),
         }),

@@ -5,6 +5,7 @@ import {
   checkPublic,
   excludeReason,
   listPastPrs,
+  ONE_PR_QUERY,
   rebuildPr,
   tallyExclusions,
   type RawIssue,
@@ -54,6 +55,7 @@ const pr = (overrides: Partial<RawPr> = {}): RawPr => ({
   author: { login: 'user-1', __typename: 'User' },
   files: { nodes: [{ path: 'src/a.ts', additions: 1, deletions: 0 }, { path: 'src/a.test.ts', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } },
   closingIssuesReferences: { totalCount: 0, nodes: [] },
+  titleEvents: { filteredCount: 0, nodes: [] },
   ...overrides,
 });
 
@@ -235,6 +237,47 @@ describe('per-file sizes, and which paths need reading', () => {
   });
 
   const allOff = { accepted_issue: 'off', ai_disclosure: 'off', size: 'off', protected_paths: 'off', tests_changed: 'off', required_checks: 'off', competing_pr: 'off' };
+  it('the query asks for the renames of the title, counted with filteredCount (totalCount counts every event of a PR), and has no // comment (GraphQL comments start with #)', () => {
+    expect(ONE_PR_QUERY).toContain('titleEvents: timelineItems(first: 50, itemTypes: [RENAMED_TITLE_EVENT]) { filteredCount');
+    expect(ONE_PR_QUERY).not.toContain('//');
+  });
+
+  it('title: is the title when nobody renamed the PR', () => {
+    expect(buildFacts(pr({ title: 'feat: x' }), ctx()).facts.title).toEqual({ known: true, value: 'feat: x' });
+  });
+
+  it('title: is the title before the first rename after the end (maintainers fix titles later)', () => {
+    const raw = pr({
+      title: 'feat: final',
+      titleEvents: { filteredCount: 3, nodes: [
+        { createdAt: '2026-01-01T00:00:00Z', previousTitle: 'a' },
+        { createdAt: '2026-03-01T00:00:00Z', previousTitle: 'b' },
+        { createdAt: '2026-04-01T00:00:00Z', previousTitle: 'fix: at the end' },
+      ] },
+    });
+    expect(buildFacts({ ...raw, mergedAt: '2026-03-15T00:00:00Z', closedAt: '2026-03-15T00:00:00Z' }, ctx()).facts.title).toEqual({ known: true, value: 'fix: at the end' });
+  });
+
+  it('title: a rename exactly at the end counts as after it, and the order of the events does not matter', () => {
+    const raw = pr({ titleEvents: { filteredCount: 2, nodes: [
+      { createdAt: '2026-07-01T00:00:00Z', previousTitle: 'second' },
+      { createdAt: END, previousTitle: 'first' },
+    ] } });
+    expect(buildFacts(raw, ctx()).facts.title).toEqual({ known: true, value: 'first' });
+  });
+
+  it('title: unknown when only some rename events were read', () => {
+    const fact = buildFacts(pr({ titleEvents: { filteredCount: 60, nodes: [{ createdAt: '2026-01-01T00:00:00Z', previousTitle: 'a' }] } }), ctx()).facts.title;
+    expect(fact.known === false && fact.why).toMatch(/rename/i);
+  });
+
+  it('title: unknown when the rename history was not read at all', () => {
+    const raw = pr();
+    delete raw.titleEvents;
+    const withPrefixes = contractOf({ accepted_issue: { required_when: { title_prefixes: ['feat'] } } });
+    expect(buildFacts(raw, ctx(withPrefixes)).facts.title.known).toBe(false);
+  });
+
   it('reads the file list when only protected_paths needs it', () => {
     expect(buildFacts(pr(), ctx(contractOf({ ...allOff, protected_paths: ['.github/**'] }))).facts.changedFiles.known).toBe(true);
     expect(buildFacts(pr(), ctx(contractOf(allOff))).facts.changedFiles.known).toBe(false);
@@ -294,6 +337,75 @@ describe('exemption facts', () => {
   it('does not rebuild the vouched file for a past date', () => {
     expect(buildFacts(pr(), ctx()).facts.vouchedLogins).toEqual({ known: true, value: [] });
     expect(buildFacts(pr(), ctx(contractOf({}, { vouched_file: 'VOUCHED' }))).facts.vouchedLogins.known).toBe(false);
+  });
+});
+
+describe('commit statuses as they were', () => {
+  const st = (overrides = {}) => ({ id: 1, context: 'ci/x', state: 'success', created_at: BEFORE, creator: { login: 'maint', type: 'User' }, ...overrides });
+  const need = contractOf({ required_checks: [{ name: 'ci/x', status: true }] });
+  const ciOf = (statuses: unknown[], contract = need, checkRuns: unknown[] = [], workflowRuns: unknown[] = []) =>
+    buildFacts(pr(), ctx(contract), { ci: { checkRuns, workflowRuns, statuses } as never }).facts.ci;
+
+  it('keeps the context, state, id and creator, and says whether the creator is a Bot', () => {
+    const fact = ciOf([st(), st({ id: 2, creator: { login: 'argos-ci[bot]', type: 'Bot' } }), st({ id: 3, creator: null })]);
+    expect(fact).toEqual({
+      known: true,
+      value: {
+        checkRuns: [],
+        workflowRuns: [],
+        statuses: [
+          { id: 1, context: 'ci/x', state: 'success', headSha: SHA, creator: { login: 'maint', isBot: false } },
+          { id: 2, context: 'ci/x', state: 'success', headSha: SHA, creator: { login: 'argos-ci[bot]', isBot: true } },
+          { id: 3, context: 'ci/x', state: 'success', headSha: SHA, creator: null },
+        ],
+      },
+    });
+  });
+
+  it('drops a status created after the end (one at the very second of the end is kept, like a check run)', () => {
+    const fact = ciOf([st({ id: 1, state: 'pending' }), st({ id: 2, created_at: AFTER }), st({ id: 3, created_at: END })]);
+    expect(fact.known && fact.value.statuses?.map((s) => s.id)).toEqual([1, 3]);
+  });
+
+  it('is unknown when GitHub returned no status at all: they may have expired (about 90 days)', () => {
+    const fact = ciOf([]);
+    expect(fact.known === false && fact.why).toMatch(/no commit statuses/i);
+    expect(fact.known === false && fact.why).toMatch(/90 days/);
+  });
+
+  it('is known, with nothing yet, when statuses exist but all came after the end', () => {
+    expect(ciOf([st({ created_at: AFTER })])).toEqual({ known: true, value: { checkRuns: [], workflowRuns: [], statuses: [] } });
+  });
+
+  it('is unknown for a state this tool does not recognise', () => {
+    const fact = ciOf([st({ state: 'exploded' })]);
+    expect(fact.known === false && fact.why).toMatch(/does not recognise/i);
+  });
+
+  it('does not need check runs when only statuses are required', () => {
+    expect(ciOf([st()]).known).toBe(true);
+  });
+
+  it('still needs check runs when a check run is required too (no results at all is unknown)', () => {
+    const both = contractOf({ required_checks: [{ name: 'ci/x', status: true }, { name: 'test', app_id: 15368 }] });
+    const fact = ciOf([st()], both);
+    expect(fact.known === false && fact.why).toMatch(/no CI results/i);
+  });
+
+  it('is unknown when the statuses could not be read at all', () => {
+    const fact = buildFacts(pr(), ctx(need), { ci: { checkRuns: [], workflowRuns: [] } as never }).facts.ci;
+    expect(fact.known === false && fact.why).toMatch(/statuses/i);
+  });
+
+  it('carries what could not be read', () => {
+    const fact = buildFacts(pr(), ctx(need), { ci: { unknown: 'Too many statuses.' } }).facts.ci;
+    expect(fact).toEqual({ known: false, why: 'Too many statuses.' });
+  });
+
+  it('is not read for a status check that no changed path makes necessary', () => {
+    const filtered = contractOf({ required_checks: [{ name: 'ci/x', status: true, when_paths: ['lib/**'] }], protected_paths: 'off' });
+    const docs = pr({ changedFiles: 1, files: { nodes: [{ path: 'docs/a.md', additions: 1, deletions: 0 }], pageInfo: { hasNextPage: false, endCursor: null } } });
+    expect(buildFacts(docs, ctx(filtered)).facts.ci).toEqual({ known: true, value: { checkRuns: [], workflowRuns: [] } });
   });
 });
 
@@ -406,6 +518,39 @@ describe('rebuildPr (what it asks GitHub for)', () => {
     expect(result.kind === 'rebuilt' && result.facts.ci.known && result.facts.ci.value.checkRuns).toHaveLength(150);
     const huge = fake((call) => (call.arg.includes('/check-runs') ? { total_count: 900, check_runs: page(1) } : { total_count: 0, workflow_runs: [] }));
     const big = await rebuildPr(huge.client, pr(), ctx(need));
+    expect(big.kind === 'rebuilt' && big.facts.ci.known).toBe(false);
+  });
+
+  const statusRow = (n: number) => ({ id: n, context: 'ci/x', state: 'success', created_at: BEFORE, creator: { login: 'maint', type: 'User' } });
+  const statusNeed = contractOf({ required_checks: [{ name: 'ci/x', status: true }] });
+
+  it('reads only the base repository\'s statuses, and no check runs, when only a status is required', async () => {
+    const { client, calls } = fake(() => [statusRow(1)]);
+    const result = await rebuildPr(client, pr(), ctx(statusNeed));
+    expect(calls.map((c) => c.arg)).toEqual([`/repos/fastify/fastify/commits/${SHA}/statuses?per_page=100&page=1`]);
+    expect(result.kind === 'rebuilt' && result.facts.ci.known).toBe(true);
+  });
+
+  it('reads check runs, workflow runs and statuses when both kinds are required', async () => {
+    const both = contractOf({ required_checks: [{ name: 'test', app_id: 15368 }, { name: 'ci/x', status: true }] });
+    const { client, calls } = fake((call) => (call.arg.includes('/check-runs') ? { total_count: 0, check_runs: [] } : call.arg.includes('/actions/runs') ? { total_count: 0, workflow_runs: [] } : [statusRow(1)]));
+    await rebuildPr(client, pr(), ctx(both));
+    expect(calls.map((c) => c.arg)).toEqual([
+      `/repos/fastify/fastify/commits/${SHA}/check-runs?filter=all&per_page=100&page=1`,
+      `/repos/fastify/fastify/actions/runs?head_sha=${SHA}&per_page=100`,
+      `/repos/fastify/fastify/commits/${SHA}/statuses?per_page=100&page=1`,
+    ]);
+  });
+
+  it('reads more pages of statuses until a short page, and is unknown after five full ones', async () => {
+    const full = (page: number) => Array.from({ length: 100 }, (_, i) => statusRow(page * 1000 + i));
+    const two = fake((call) => (call.arg.endsWith('page=1') ? full(1) : [statusRow(9)]));
+    const result = await rebuildPr(two.client, pr(), ctx(statusNeed));
+    expect(two.calls).toHaveLength(2);
+    expect(result.kind === 'rebuilt' && result.facts.ci.known && result.facts.ci.value.statuses).toHaveLength(101);
+    const endless = fake((call) => full(Number(call.arg.split('page=')[1])));
+    const big = await rebuildPr(endless.client, pr(), ctx(statusNeed));
+    expect(endless.calls).toHaveLength(5);
     expect(big.kind === 'rebuilt' && big.facts.ci.known).toBe(false);
   });
 

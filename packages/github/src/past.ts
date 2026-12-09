@@ -1,4 +1,4 @@
-import { applicableChecks, known, unknownFact, usesWhenPaths, type CheckRun, type Contract, type Fact, type LinkedIssue, type PullRequestFacts, type WorkflowRun } from '@stackkora/engine';
+import { applicableChecks, known, unknownFact, usesWhenPaths, type CheckRun, type CommitStatus, type Contract, type Fact, type LinkedIssue, type PullRequestFacts, type WorkflowRun } from '@stackkora/engine';
 import type { Client } from './client.ts';
 
 /** What the backtest needs from the client. */
@@ -31,10 +31,13 @@ export type RawPr = {
   author: { login: string; __typename: string } | null;
   files: { nodes: RawFile[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
   closingIssuesReferences: { totalCount: number; nodes: RawIssue[] };
+  /** Renames of the PR's title, to find the title it had when it ended. Missing: not read. */
+  titleEvents?: { filteredCount: number; nodes: { createdAt: string; previousTitle: string }[] };
 };
 export type RawCheckRun = { id: number; name: string; head_sha: string; status: string; conclusion: string | null; started_at: string | null; completed_at: string | null; app: { id: number } | null };
 export type RawWorkflowRun = { name: string; head_sha: string; status: string; conclusion: string | null; created_at: string; updated_at: string };
-export type RawCi = { checkRuns: RawCheckRun[]; workflowRuns: RawWorkflowRun[] };
+export type RawStatus = { id: number; context: string; state: string; created_at: string; creator: { login: string; type: string } | null };
+export type RawCi = { checkRuns: RawCheckRun[]; workflowRuns: RawWorkflowRun[]; statuses?: RawStatus[] };
 
 // ---------- who is left out ----------
 
@@ -81,6 +84,8 @@ export type Extras = {
 
 const ms = (iso: string) => Date.parse(iso);
 const MAX_FILES = 3000;
+const NO_STATUS = 'GitHub returned no commit statuses for the final commit. Either none were set, or GitHub no longer keeps them (they disappear after about 90 days), and the two cannot be told apart.';
+const STATUS_STATES = new Set(['success', 'pending', 'failure', 'error']);
 const NO_CI = 'GitHub returned no CI results for the final commit. Either no CI ran, or GitHub no longer keeps results this old, and the two cannot be told apart.';
 
 const needsFiles = (c: Contract) =>
@@ -96,10 +101,11 @@ function allFiles(raw: RawPr, extras: Extras): RawFile[] | null {
   return raw.changedFiles <= MAX_FILES && files.length >= raw.changedFiles ? files : null;
 }
 
-/** Whether CI results are needed: some required check applies to this PR's files. */
-function needsCi(c: Contract, files: RawFile[] | null): boolean {
+/** Which CI results are needed: check runs and workflow runs, commit statuses, or both, for the required checks that apply to this PR's files. */
+function ciWants(c: Contract, files: RawFile[] | null): { runs: boolean; statuses: boolean } {
   const rc = c.rules.required_checks;
-  return rc !== null && applicableChecks(rc, files && files.map((f) => f.path)).length > 0;
+  const applicable = rc === null ? [] : applicableChecks(rc, files && files.map((f) => f.path));
+  return { runs: applicable.some((k) => !k.status), statuses: applicable.some((k) => k.status) };
 }
 
 /** State and labels of an issue just before `t`, by replaying its events. The merge's own close is at `t`, so it is not replayed. */
@@ -137,7 +143,7 @@ function resultAt(status: string, rawConclusion: string | null, startedAt: strin
   return { status: s, conclusion: s === 'completed' ? (conclusion as CheckRun['conclusion']) : null };
 }
 
-function ciAt(raw: RawCi, t: number): Fact<{ checkRuns: CheckRun[]; workflowRuns: WorkflowRun[] }> {
+function ciAt(raw: RawCi, t: number, sha: string, wants: { runs: boolean; statuses: boolean }): Fact<{ checkRuns: CheckRun[]; workflowRuns: WorkflowRun[]; statuses?: CommitStatus[] }> {
   const checkRuns: CheckRun[] = [];
   const workflowRuns: WorkflowRun[] = [];
   for (const r of raw.checkRuns) {
@@ -150,7 +156,26 @@ function ciAt(raw: RawCi, t: number): Fact<{ checkRuns: CheckRun[]; workflowRuns
     if (typeof at === 'string') return unknownFact(at);
     if (at) workflowRuns.push({ name: r.name, headSha: r.head_sha, ...at });
   }
-  return checkRuns.length === 0 && workflowRuns.length === 0 ? unknownFact(NO_CI) : known({ checkRuns, workflowRuns });
+  if (wants.runs && checkRuns.length === 0 && workflowRuns.length === 0) return unknownFact(NO_CI);
+  if (raw.statuses === undefined) return wants.statuses ? unknownFact('The commit statuses could not be read.') : known({ checkRuns, workflowRuns });
+  const statuses: CommitStatus[] = [];
+  for (const s of raw.statuses) {
+    if (!STATUS_STATES.has(s.state)) return unknownFact(`GitHub reported a commit status state this tool does not recognise ("${s.state.slice(0, 40).replace(/[^\w-]/g, '?')}").`);
+    if (ms(s.created_at) > t) continue;
+    statuses.push({ id: s.id, context: s.context, state: s.state as CommitStatus['state'], headSha: sha, creator: s.creator && { login: s.creator.login, isBot: s.creator.type === 'Bot' } });
+  }
+  // Nothing at all may mean they expired; statuses that only came after the end do not.
+  if (wants.statuses && raw.statuses.length === 0) return unknownFact(NO_STATUS);
+  return known({ checkRuns, workflowRuns, statuses });
+}
+
+/** The title just before the PR ended: before the first rename at or after the end. */
+function titleAt(raw: RawPr, t: number): Fact<string> {
+  const events = raw.titleEvents;
+  if (events === undefined) return unknownFact('The history of the title was not read, so the title at the end is not known.');
+  if (events.filteredCount > events.nodes.length) return unknownFact(`The title was renamed ${events.filteredCount} times and only ${events.nodes.length} renames were read.`);
+  const after = events.nodes.filter((e) => ms(e.createdAt) >= t).sort((a, b) => ms(a.createdAt) - ms(b.createdAt))[0];
+  return known(after ? after.previousTitle : raw.title);
 }
 
 /** Pure: the facts as of just before the PR was merged or closed. Anything that cannot be proved is unknown, with a reason. */
@@ -182,12 +207,15 @@ export function buildFacts(raw: RawPr, ctx: Context, extras: Extras = {}) {
     changedFiles = files === null ? unknownFact('The full list of changed files could not be read.') : known(files.map((f) => f.path));
   }
 
-  let ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;
+  let ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[]; statuses?: readonly CommitStatus[] }>;
   // A rule with no applicable check passes without CI, so its fact is a known empty set.
   if (contract.rules.required_checks === null) ci = unknownFact('Not read: the contract has no required checks.');
-  else if (!needsCi(contract, allFiles(raw, extras))) ci = known({ checkRuns: [], workflowRuns: [] });
-  else if (!extras.ci) ci = unknownFact('The CI results could not be read.');
-  else ci = 'unknown' in extras.ci ? unknownFact(extras.ci.unknown) : ciAt(extras.ci, t);
+  else {
+    const wants = ciWants(contract, allFiles(raw, extras));
+    if (!wants.runs && !wants.statuses) ci = known({ checkRuns: [], workflowRuns: [] });
+    else if (!extras.ci) ci = unknownFact('The CI results could not be read.');
+    else ci = 'unknown' in extras.ci ? unknownFact(extras.ci.unknown) : ciAt(extras.ci, t, raw.headRefOid, wants);
+  }
 
   const mergedNeeded = contract.exempt.merged_prs !== null;
   const facts: PullRequestFacts = {
@@ -203,6 +231,7 @@ export function buildFacts(raw: RawPr, ctx: Context, extras: Extras = {}) {
     headSha: raw.headRefOid,
     baseBranch: raw.baseRefName,
     defaultBranch: ctx.defaultBranch,
+    title: titleAt(raw, t),
     body: editedAfter ? unknownFact(EDITED) : known(raw.body ?? ''),
     size: known({ files: raw.changedFiles, additions: raw.additions, deletions: raw.deletions, changes: [...raw.files.nodes, ...(extras.moreFiles ?? [])].map((f) => ({ path: f.path, additions: f.additions, deletions: f.deletions })) }),
     changedFiles,
@@ -222,10 +251,12 @@ const checkNames = (owner: string, repo: string) => {
   if (!NAME.test(owner) || !NAME.test(repo)) throw new Error('The owner or repository name has characters GitHub does not allow.');
 };
 
+// For a pull request, timelineItems.totalCount counts every event; filteredCount counts only the renames asked for.
 const PR_FIELDS = `
   number title body mergedAt closedAt isDraft lastEditedAt baseRefName headRefOid additions deletions changedFiles authorAssociation
   author { login __typename }
   files(first: 100) { nodes { path additions deletions } pageInfo { hasNextPage endCursor } }
+  titleEvents: timelineItems(first: 50, itemTypes: [RENAMED_TITLE_EVENT]) { filteredCount nodes { ... on RenamedTitleEvent { createdAt previousTitle } } }
   closingIssuesReferences(first: 10) { totalCount nodes { number createdAt repository { nameWithOwner }
     timelineItems(first: 100, itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { totalCount nodes {
       __typename
@@ -270,19 +301,34 @@ export async function listPastPrs(client: Reader, { owner, repo, kind, since, li
   return { total, prs: prs.slice(0, limit) };
 }
 
-async function readCi(client: Reader, ctx: Context, sha: string): Promise<RawCi | { unknown: string }> {
+const MAX_STATUS_PAGES = 5;
+
+async function readCi(client: Reader, ctx: Context, sha: string, wants: { runs: boolean; statuses: boolean }): Promise<RawCi | { unknown: string }> {
   if (!SHA.test(sha)) return { unknown: 'The final commit id looks wrong, so its CI results were not read.' };
   const base = `/repos/${ctx.owner}/${ctx.repo}`;
   const checkRuns: RawCheckRun[] = [];
-  for (let page = 1; ; page++) {
-    const body = (await client.get(`${base}/commits/${sha}/check-runs?filter=all&per_page=100&page=${page}`)) as { total_count: number; check_runs: RawCheckRun[] };
-    if (body.total_count > 500) return { unknown: `The final commit has ${body.total_count} check runs; only up to 500 are read.` };
-    checkRuns.push(...body.check_runs);
-    if (checkRuns.length >= body.total_count || body.check_runs.length === 0) break;
+  let workflowRuns: RawWorkflowRun[] = [];
+  if (wants.runs) {
+    for (let page = 1; ; page++) {
+      const body = (await client.get(`${base}/commits/${sha}/check-runs?filter=all&per_page=100&page=${page}`)) as { total_count: number; check_runs: RawCheckRun[] };
+      if (body.total_count > 500) return { unknown: `The final commit has ${body.total_count} check runs; only up to 500 are read.` };
+      checkRuns.push(...body.check_runs);
+      if (checkRuns.length >= body.total_count || body.check_runs.length === 0) break;
+    }
+    const runs = (await client.get(`${base}/actions/runs?head_sha=${sha}&per_page=100`)) as { total_count: number; workflow_runs: RawWorkflowRun[] };
+    if (runs.total_count > runs.workflow_runs.length) return { unknown: `The final commit has ${runs.total_count} workflow runs; only ${runs.workflow_runs.length} were read.` };
+    workflowRuns = runs.workflow_runs;
   }
-  const runs = (await client.get(`${base}/actions/runs?head_sha=${sha}&per_page=100`)) as { total_count: number; workflow_runs: RawWorkflowRun[] };
-  if (runs.total_count > runs.workflow_runs.length) return { unknown: `The final commit has ${runs.total_count} workflow runs; only ${runs.workflow_runs.length} were read.` };
-  return { checkRuns, workflowRuns: runs.workflow_runs };
+  if (!wants.statuses) return { checkRuns, workflowRuns };
+  // Statuses are read from the base repository only: a status set on a fork's copy of the commit is not read.
+  const statuses: RawStatus[] = [];
+  for (let page = 1; ; page++) {
+    const rows = (await client.get(`${base}/commits/${sha}/statuses?per_page=100&page=${page}`)) as RawStatus[];
+    statuses.push(...rows);
+    if (rows.length < 100) break;
+    if (page === MAX_STATUS_PAGES) return { unknown: `The final commit has at least ${MAX_STATUS_PAGES * 100} commit statuses, which are not read in full.` };
+  }
+  return { checkRuns, workflowRuns, statuses };
 }
 
 async function readMoreFiles(client: Reader, ctx: Context, raw: RawPr): Promise<RawFile[]> {
@@ -307,7 +353,8 @@ export async function rebuildPr(client: Reader, raw: RawPr, ctx: Context): Promi
 
   const extras: Extras = {};
   if (needsFiles(ctx.contract) && raw.files.pageInfo.hasNextPage && raw.changedFiles <= MAX_FILES) extras.moreFiles = await readMoreFiles(client, ctx, raw);
-  if (needsCi(ctx.contract, allFiles(raw, extras))) extras.ci = await readCi(client, ctx, raw.headRefOid);
+  const wants = ciWants(ctx.contract, allFiles(raw, extras));
+  if (wants.runs || wants.statuses) extras.ci = await readCi(client, ctx, raw.headRefOid, wants);
   if (ctx.contract.exempt.merged_prs !== null && raw.author && LOGIN.test(raw.author.login)) {
     const q = `repo:${ctx.owner}/${ctx.repo} is:pr is:merged author:${raw.author.login} merged:<${raw.mergedAt ?? raw.closedAt}`;
     const { data } = await client.graphql('query($q: String!) { search(query: $q, type: ISSUE, first: 1) { issueCount } }', { q });

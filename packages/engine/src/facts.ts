@@ -36,6 +36,19 @@ type Conclusion =
 /** `id` grows over time, so when a check re-ran, the highest id is the latest result. */
 export type CheckRun = { id: number; name: string; appId: number; headSha: string; status: Status; conclusion: Conclusion };
 
+/**
+ * A commit status (the older way CircleCI, Jenkins and others report). Statuses of the latest
+ * commit are read from the base repository only. `id` grows over time, so the highest id for a
+ * context is its current state. `creator` is null for a deleted account.
+ */
+export type CommitStatus = {
+  id: number;
+  context: string;
+  state: 'success' | 'pending' | 'failure' | 'error';
+  headSha: string;
+  creator: { login: string; isBot: boolean } | null;
+};
+
 /** A workflow run. A fork PR's CI held for approval has one of these, with `action_required`, and no check runs. */
 export type WorkflowRun = { name: string; headSha: string; status: Status; conclusion: Conclusion };
 
@@ -74,6 +87,8 @@ export type PullRequestFacts = {
   baseBranch: string;
   defaultBranch: string;
   /** The description; empty text when there is none. Unknown when it may have changed since the moment judged. */
+  /** The title, as outsider text. Unknown when it was changed after the PR ended and cannot be replayed. */
+  title: Fact<string>;
   body: Fact<string>;
   /**
    * Totals, and the same per file. `changes` is complete when its length equals `files`;
@@ -82,7 +97,8 @@ export type PullRequestFacts = {
   size: Fact<{ files: number; additions: number; deletions: number; changes: readonly FileChange[] }>;
   changedFiles: Fact<readonly string[]>;
   linkedIssues: Fact<readonly LinkedIssue[]>;
-  ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;
+  /** `statuses` is absent when they were not read; a status check then cannot be judged. */
+  ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[]; statuses?: readonly CommitStatus[] }>;
   /** Other PRs in this repository that close issues, in any state. */
   otherPrs: Fact<readonly OtherPr[]>;
 };

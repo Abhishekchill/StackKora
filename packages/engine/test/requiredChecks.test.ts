@@ -4,7 +4,8 @@ import { checkRequiredChecks } from '../src/rules/requiredChecks.ts';
 import { makeFacts } from './helpers.ts';
 
 const ACTIONS = 15368;
-const need = (...names: string[]) => names.map((name) => ({ name, app_id: ACTIONS, when_paths: null as string[] | null }));
+const need = (...names: string[]) =>
+  names.map((name) => ({ name, app_id: ACTIONS as number | null, status: false, creators: null as string[] | null, when_paths: null as string[] | null }));
 
 let nextId = 1;
 const run = (name: string, conclusion: CheckRun['conclusion'], extra: Partial<CheckRun> = {}): CheckRun => ({
@@ -75,7 +76,7 @@ describe('matching', () => {
     expect(outcome.verdict).toBe('pending');
   });
   test('another CI app is matched by its app id', () => {
-    const required = [{ name: 'build', app_id: 1234, when_paths: null }];
+    const required = [{ name: 'build', app_id: 1234, status: false, creators: null, when_paths: null }];
     expect(check(required, [run('build', 'success', { appId: 1234 })]).verdict).toBe('pass');
     expect(check(required, [run('build', 'success')]).verdict).toBe('pending');
   });
@@ -222,8 +223,8 @@ test('unreadable CI is unknown, never a pass', () => {
 });
 
 describe('when_paths: a check is required only when the PR touches those paths', () => {
-  const unit = { name: 'test-unit', app_id: ACTIONS, when_paths: ['lib/**', 'test/**'] as string[] | null };
-  const title = { name: 'title', app_id: ACTIONS, when_paths: null as string[] | null };
+  const unit = { name: 'test-unit', app_id: ACTIONS as number | null, status: false, creators: null as string[] | null, when_paths: ['lib/**', 'test/**'] as string[] | null };
+  const title = { name: 'title', app_id: ACTIONS as number | null, status: false, creators: null as string[] | null, when_paths: null as string[] | null };
   const go = (checks: (typeof unit)[], files: ReturnType<typeof known<string[]>> | ReturnType<typeof unknownFact>, ci = known({ checkRuns: [] as CheckRun[], workflowRuns: [] as WorkflowRun[] }), rule: string[] | null = null) =>
     checkRequiredChecks({ checks, allow_skipped: false, when_paths: rule }, makeFacts({ changedFiles: files as never, ci }));
 
