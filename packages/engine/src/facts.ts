@@ -19,15 +19,23 @@ export type LinkedIssue = {
   sameRepository: boolean;
 };
 
+export type OtherPr = {
+  number: number;
+  state: 'open' | 'closed' | 'merged';
+  /** Numbers of the issues in this repository that it closes. */
+  closes: readonly number[];
+};
+
 type Status = 'queued' | 'in_progress' | 'completed';
 type Conclusion =
   | 'success' | 'failure' | 'neutral' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | 'stale'
   | null;
 
-export type CheckRun = { name: string; appId: number; status: Status; conclusion: Conclusion };
+/** `id` grows over time, so when a check re-ran, the highest id is the latest result. */
+export type CheckRun = { id: number; name: string; appId: number; headSha: string; status: Status; conclusion: Conclusion };
 
 /** A workflow run. A fork PR's CI held for approval has one of these, with `action_required`, and no check runs. */
-export type WorkflowRun = { name: string; status: Status; conclusion: Conclusion };
+export type WorkflowRun = { name: string; headSha: string; status: Status; conclusion: Conclusion };
 
 /**
  * What the rules need to know about one pull request, as read from GitHub for its
@@ -35,6 +43,9 @@ export type WorkflowRun = { name: string; status: Status; conclusion: Conclusion
  * Text here is written by outsiders and must be treated as hostile.
  */
 export type PullRequestFacts = {
+  number: number;
+  /** The PR's latest commit. Results for any other commit never count. */
+  headSha: string;
   baseBranch: string;
   defaultBranch: string;
   /** The description; empty text when there is none. */
@@ -43,6 +54,6 @@ export type PullRequestFacts = {
   changedFiles: Fact<readonly string[]>;
   linkedIssues: Fact<readonly LinkedIssue[]>;
   ci: Fact<{ checkRuns: readonly CheckRun[]; workflowRuns: readonly WorkflowRun[] }>;
-  /** Numbers of other open PRs that close the same issue. */
-  competingPrs: Fact<readonly number[]>;
+  /** Other PRs in this repository that close issues, in any state. */
+  otherPrs: Fact<readonly OtherPr[]>;
 };

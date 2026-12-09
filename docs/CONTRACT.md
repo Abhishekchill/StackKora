@@ -83,11 +83,46 @@ starts with `/`, or contains a `..` folder. A list holds at most 50 patterns.
 Fails when any changed file matches a pattern, and names up to three of the
 files. An empty list protects nothing.
 
+### Accepted issue
+
+- The PR must be aimed at the default branch. GitHub ignores closing words
+  anywhere else, so the PR then has no linked issue and fails with "Retarget it
+  to `main`".
+- It must close at least one issue, and **every** issue it closes must be open
+  and carry the label (capitals do not matter). Otherwise `Closes #1, closes #2`
+  could close an unapproved issue when merged. A closed or unlabelled issue fails
+  and is named, up to three at a time. An issue in another repository never counts.
+- If GitHub's issue data cannot be read, the result is "unknown", except for the
+  wrong-branch failure above, which does not need it.
+
+### Required checks
+
+Each entry is matched by **name and app ID**, using only results for the PR's
+**latest commit**. A pass on an older commit never counts, and neither does a
+check with the right name from another app. If a check ran again, the latest
+result counts.
+- `success`, `neutral` and `skipped` pass, as for GitHub itself. `failure`,
+  `cancelled`, `timed_out` and `stale` fail, and a failure outranks everything.
+- A check that has not started while GitHub holds a workflow run for approval
+  (`action_required`) gives `approve-ci`, never a failure. A check run that itself
+  waits for someone to act gives `approve-ci` too.
+- A check that has not finished, or has no result and no hold, gives `pending`
+  with a reason. Only a full set of finished passing checks gives `pass`.
+- With no required checks, the rule passes.
+
+### Competing PR
+
+Warns when another **open** PR in the repository closes an issue this PR closes
+(closed and merged PRs do not count). It names at most three. It never fails. If
+GitHub's data cannot be read it warns that nothing was checked, so it neither
+passes nor holds the PR.
+
 ### Tests changed
 
-A changed file is a **test** when it matches `test_paths` (checked first, so a
-markdown file in a `tests` folder is a test). A **source** file is any changed
-file that is neither a test nor matched by `ignore_paths`.
+A changed file is a **test** when it matches `test_paths`, except that a `.md`
+file is never a test, even in a `tests` folder, so notes cannot satisfy the rule.
+A **source** file is any changed file that is neither a test nor matched by
+`ignore_paths`.
 - No source files changed: passes (nothing needs a test).
 - Source files and at least one test file changed: passes.
 - Source files and no test file: fails.

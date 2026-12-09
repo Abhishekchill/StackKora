@@ -56,8 +56,14 @@ describe('tests changed', () => {
     },
   );
 
-  test('a markdown file inside a tests folder is a test file, not documentation', () => {
-    expect(run(['src/a.ts', 'tests/readme.md']).verdict).toBe('pass');
+  test('a .md file is never a test, even in a tests folder, so notes cannot satisfy the rule', () => {
+    expect(run(['src/a.ts', 'tests/notes.md']).verdict).toBe('fail');
+    expect(run(['src/a.ts', 'src/__tests__/NOTES.MD']).verdict).toBe('fail');
+    expect(run(['src/a.ts', 'a.test.md']).verdict).toBe('fail');
+  });
+
+  test('a .md file in a tests folder is documentation: alone it needs no tests', () => {
+    expect(run(['tests/notes.md']).reason).toBe('This PR changes no source files, so no tests are needed.');
   });
 
   test('the lists are configurable', () => {

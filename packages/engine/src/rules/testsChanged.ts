@@ -4,13 +4,15 @@ import { quoteSome } from '../quote.ts';
 import { needs, result, type RuleResult, type Settings } from '../result.ts';
 
 /**
- * A test file matches `test_paths` (checked first, so a markdown file in a tests
- * folder is a test). A source file is anything that is neither a test nor ignored.
+ * A test file matches `test_paths`, but a .md file is never a test, so notes in a
+ * tests folder cannot satisfy the rule. A source file is anything that is neither
+ * a test nor ignored.
  */
 export function checkTestsChanged(settings: Settings<'tests_changed'>, facts: PullRequestFacts): RuleResult {
   return needs('tests_changed', { files: facts.changedFiles }, ({ files }) => {
-    const tests = files.filter((f) => matchesAny(settings.test_paths, f));
-    const source = files.filter((f) => !matchesAny(settings.test_paths, f) && !matchesAny(settings.ignore_paths, f));
+    const isTest = (file: string) => !/\.md$/i.test(file) && matchesAny(settings.test_paths, file);
+    const tests = files.filter(isTest);
+    const source = files.filter((f) => !isTest(f) && !matchesAny(settings.ignore_paths, f));
 
     if (source.length === 0) return result('tests_changed', 'pass', 'This PR changes no source files, so no tests are needed.');
     if (tests.length > 0) return result('tests_changed', 'pass', 'This PR changes tests along with its source files.');

@@ -5,11 +5,12 @@ export {
   type CheckRun,
   type Fact,
   type LinkedIssue,
+  type OtherPr,
   type PullRequestFacts,
   type WorkflowRun,
 } from './facts.ts';
 export { matchesAny, matchesPath } from './paths.ts';
-export { count, quote, quoteSome } from './quote.ts';
+export { count, listSome, quote, quoteSome } from './quote.ts';
 export {
   RULE_NAMES,
   allowsReady,
@@ -20,7 +21,10 @@ export {
   type Settings,
   type Verdict,
 } from './result.ts';
+export { checkAcceptedIssue } from './rules/acceptedIssue.ts';
 export { checkAiDisclosure } from './rules/aiDisclosure.ts';
+export { checkCompetingPr } from './rules/competingPr.ts';
 export { checkProtectedPaths } from './rules/protectedPaths.ts';
+export { checkRequiredChecks } from './rules/requiredChecks.ts';
 export { checkSize } from './rules/size.ts';
 export { checkTestsChanged } from './rules/testsChanged.ts';
