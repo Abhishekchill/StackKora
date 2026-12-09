@@ -113,8 +113,9 @@ Result: _not run_
 ### 5. Statuses display clearly on fork PRs
 
 For each of `success`, `failure`, `neutral`, `action_required`, `in_progress`:
-`node experiments/run.ts status N success`. Look at the PR as the maintainer and
-as the contributor.
+`node experiments/run.ts status N <state>`. Each state gets its own check name
+(`stackkora-<state>`), so all five show together. Look at the PR as the
+maintainer and as the contributor.
 
 Pass: both can tell the result apart and read the title and summary.
 

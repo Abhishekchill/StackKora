@@ -98,5 +98,6 @@ if (command === 'status') {
   const allowed = ['success', 'failure', 'neutral', 'action_required', 'in_progress'];
   if (!conclusion || !allowed.includes(conclusion)) throw new Error(`Give one of: ${allowed.join(', ')}`);
   const pr = await pull();
-  await checkRun('stackkora', pr.head.sha, conclusion);
+  // One name per state, so all five show side by side on the PR page.
+  await checkRun(`stackkora-${conclusion}`, pr.head.sha, conclusion);
 }
