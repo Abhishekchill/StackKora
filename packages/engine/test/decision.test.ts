@@ -377,3 +377,17 @@ test('an unknown fact in an exemption never gives needs-work', () => {
   const decision = evaluate(merged, makeFacts({ authorMergedPrs: unknownFact('x') }));
   expect(decision.status).not.toBe('needs-work');
 });
+
+// A webhook delivery can be replayed (the signature does not cover X-GitHub-Delivery), so every job runs
+// again with the same inputs. Evaluating is a pure function: same inputs, same result, inputs untouched.
+describe('evaluating the same pull request twice', () => {
+  test('gives the same decision and does not change its inputs', () => {
+    const contract = contractOf({ exempt: { merged_prs: 2 } });
+    const facts = goodFacts({ authorMergedPrs: unknownFact('x') });
+    const before = JSON.stringify({ contract, facts });
+    const first = evaluate(contract, facts);
+    const second = evaluate(contract, facts);
+    expect(second).toEqual(first);
+    expect(JSON.stringify({ contract, facts })).toBe(before);
+  });
+});

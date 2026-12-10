@@ -1,13 +1,25 @@
-import { PgBoss, type JobWithMetadata } from 'pg-boss';
+import { PgBoss, type Db, type JobWithMetadata } from 'pg-boss';
 
 export const EVALUATE_QUEUE = 'evaluate';
 export const FAILED_QUEUE = 'evaluate_failed';
 
-/** Evaluate one pull request. Only ids and numbers: the worker reads everything else from GitHub. */
-export type EvaluationJob = { repositoryId: number; prNumber: number };
+/**
+ * What the webhook receiver queues: one tiny job per event. Only ids, numbers, a commit sha and an action word
+ * from a fixed list: never a title, body, branch or file name. The worker reads everything else from GitHub.
+ * Every job must be safe to run twice: a captured delivery can be replayed (see docs/FOUNDATION.md).
+ */
+export type Job =
+  | { kind: 'pr'; repositoryId: number; prNumber: number }
+  | { kind: 'commit'; repositoryId: number; sha: string }
+  | { kind: 'issue'; repositoryId: number; issueNumber: number }
+  | { kind: 'contract'; repositoryId: number }
+  | { kind: 'installation'; installationId: number; action: string; repositoryIds: number[] };
+
+/** Jobs with the same key run one at a time, in order: the repository, or the installation for its own events. */
+export const jobKey = (job: Job): string => (job.kind === 'installation' ? `installation-${job.installationId}` : String(job.repositoryId));
 
 /** A job that failed every time. Kept 30 days so the repair job (or a person) can see why and queue it again. */
-export type FailedEvaluation = EvaluationJob & { id: string; reason: string; attempts: number };
+export type FailedEvaluation = { id: string; job: Job; reason: string; attempts: number };
 
 type Retry = { retryLimit: number; retryDelay: number; retryBackoff: boolean; retryDelayMax: number };
 /** 6 tries: now, then after about 30 s, 1 min, 2 min, 4 min and 8 min (never more than 15 min between tries). */
@@ -31,24 +43,25 @@ export async function startQueue(connectionString: string, retry: Partial<Retry>
   return boss;
 }
 
-export async function enqueueEvaluation(boss: PgBoss, job: EvaluationJob): Promise<void> {
-  if (!Number.isSafeInteger(job.repositoryId)) throw new Error('an evaluation job needs a repositoryId');
-  await boss.send(EVALUATE_QUEUE, job, { singletonKey: String(job.repositoryId) });
+/** `db` makes the job part of a database transaction (the webhook receiver saves the delivery id in the same one). */
+export async function enqueueEvaluation(boss: PgBoss, job: Job, db?: Db): Promise<void> {
+  const id = job.kind === 'installation' ? job.installationId : job.repositoryId;
+  if (!Number.isSafeInteger(id)) throw new Error('a job needs a repositoryId (or an installationId)');
+  await boss.send(EVALUATE_QUEUE, job, { singletonKey: jobKey(job), ...(db ? { db } : {}) });
 }
 
 /** The error's message only: never its stack (file paths) and never more than REASON_MAX characters. */
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, REASON_MAX);
 
-const setAside = (boss: PgBoss, job: EvaluationJob, reason: string, attempts: number) =>
-  boss.send(FAILED_QUEUE, { repositoryId: job.repositoryId, prNumber: job.prNumber, reason, attempts });
+const setAside = (boss: PgBoss, job: Job, reason: string, attempts: number) => boss.send(FAILED_QUEUE, { job, reason, attempts });
 
 /**
  * One handler call per job. A handler that throws fails the attempt and pg-boss tries again later. On the
  * last try the failure is recorded in the failed queue and the job ends normally, which releases its
  * repository: the next job of that repository runs.
  */
-export async function workEvaluations(boss: PgBoss, handler: (job: EvaluationJob) => Promise<void>, localConcurrency = 4): Promise<void> {
-  await boss.work(EVALUATE_QUEUE, { localConcurrency, batchSize: 1, pollingIntervalSeconds: 0.5, includeMetadata: true }, async (jobs: JobWithMetadata<EvaluationJob>[]) => {
+export async function workEvaluations(boss: PgBoss, handler: (job: Job) => Promise<void>, localConcurrency = 4): Promise<void> {
+  await boss.work(EVALUATE_QUEUE, { localConcurrency, batchSize: 1, pollingIntervalSeconds: 0.5, includeMetadata: true }, async (jobs: JobWithMetadata<Job>[]) => {
     // One job per batch (batchSize 1); a loop, so a changed batch size can never drop a job unhandled.
     for (const job of jobs) {
       try {
@@ -67,7 +80,7 @@ export async function workEvaluations(boss: PgBoss, handler: (job: EvaluationJob
  * Returns how many were moved.
  */
 export async function setAsideStuckEvaluations(boss: PgBoss): Promise<number> {
-  const stuck = (await boss.findJobs<EvaluationJob>(EVALUATE_QUEUE)).filter((j) => j.state === 'failed');
+  const stuck = (await boss.findJobs<Job>(EVALUATE_QUEUE)).filter((j) => j.state === 'failed');
   for (const job of stuck) {
     const message = (job.output as { message?: unknown } | null)?.message;
     await setAside(boss, job.data, typeof message === 'string' ? message.slice(0, REASON_MAX) : 'the job failed', job.retryCount + 1);
@@ -77,15 +90,15 @@ export async function setAsideStuckEvaluations(boss: PgBoss): Promise<number> {
 }
 
 export async function listFailedEvaluations(boss: PgBoss): Promise<FailedEvaluation[]> {
-  const jobs = await boss.findJobs<EvaluationJob & { reason: string; attempts: number }>(FAILED_QUEUE);
-  return jobs.map((j) => ({ id: j.id, repositoryId: j.data.repositoryId, prNumber: j.data.prNumber, reason: j.data.reason, attempts: j.data.attempts }));
+  const jobs = await boss.findJobs<{ job: Job; reason: string; attempts: number }>(FAILED_QUEUE);
+  return jobs.map((j) => ({ id: j.id, job: j.data.job, reason: j.data.reason, attempts: j.data.attempts }));
 }
 
 /** Queue every moved-aside job again and forget its failure record. Returns how many. */
 export async function requeueFailedEvaluations(boss: PgBoss): Promise<number> {
   const failed = await listFailedEvaluations(boss);
   for (const f of failed) {
-    await enqueueEvaluation(boss, { repositoryId: f.repositoryId, prNumber: f.prNumber });
+    await enqueueEvaluation(boss, f.job);
     await boss.deleteJob(FAILED_QUEUE, f.id);
   }
   return failed.length;

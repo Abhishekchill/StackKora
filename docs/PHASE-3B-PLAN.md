@@ -52,15 +52,39 @@ Proves:
 
 ### Step 2. Webhook receiver
 
-Build: `POST /webhooks/github`, `GET /healthz`, `GET /readyz`. Fastify with the raw body kept.
+Built 10 December 2026 (decision 32). `POST /webhooks/github`, `GET /healthz`, `GET /readyz` on Fastify, which
+keeps the raw bytes of the body. Settings come from the environment: `GITHUB_WEBHOOK_SECRET` (at least 32
+characters; the server refuses to start without it), `DATABASE_URL`, `PORT`.
 
-Proves (each is a test):
-- A wrong or missing signature is refused with 401 **before** the body is parsed. The test sends a body that is
-  not valid JSON with a bad signature and expects 401, not 400.
-- A repeated delivery ID is ignored; an oversized body is refused.
-- A valid event is saved as a job and answered at once (GitHub allows 10 seconds and does not resend).
-- Events from a private repository are dropped (section 6, decision C).
-- The signature secret never appears in logs (a test greps the log output).
+Order of checks for each delivery: only `application/json` (415); body at most 5 MiB (413); the signature over
+the raw bytes with a constant-time compare (401, before any parsing); the delivery and event headers (400) and
+the JSON (400); events or actions we do not use, and private repositories, get `200 ignored` and save nothing;
+otherwise ONE transaction remembers the delivery id and queues the job (`202 queued`, or `200 duplicate` for a
+repeated id; if saving fails, `500` and nothing is remembered, so a redelivery works). The database gets 3 s to
+connect and 5 s per query, so a down database answers 500 in seconds.
+
+Events used: `pull_request` (opened, reopened, synchronize, edited, ready_for_review, converted_to_draft,
+closed, labeled, unlabeled, review_requested, review_request_removed), `pull_request_review` (submitted,
+dismissed), `check_run` (completed), `workflow_run` (requested, completed), `status`, `issues` (labeled,
+unlabeled, closed, reopened, deleted, transferred), `push` to the default branch (a trigger to read the
+contract again), `installation` (created, deleted, suspend, unsuspend), `installation_repositories` (added,
+removed). A job holds only ids, a sha, and an action word from this list.
+
+Proves (each is a test in `apps/server/test`):
+- A wrong or missing signature is refused with 401 **before** the body is parsed: a body that is not valid JSON
+  with a bad signature gets 401, not 400. Raw bytes are what is signed (odd spacing and unicode).
+- A repeated delivery id is ignored, also when ten arrive at once; an oversized body is refused (and a body
+  exactly at the limit is accepted).
+- A valid event is saved as a job and answered at once (50 in a row, none slower than a second); GitHub allows 10
+  seconds and does not resend.
+- Events from a private repository, or one that does not say, are dropped (decision 29).
+- Neither the secret, the signature, a body, a header, nor a query string appears in any log line, on any path.
+- The signature does not cover the delivery id, so a captured body can be replayed under a new id and is queued
+  again. The effect is a second run of the same job, so every job must be safe to run twice (the engine gives
+  the same decision for the same inputs: tested).
+
+Not in step 2: a rate limit (the host in front limits requests; a signature check is cheap), the worker that
+runs the jobs (step 6), and the 30-day cleanup of `webhook_deliveries` (step 6, with the other retention jobs).
 
 ### Step 3. App authentication
 

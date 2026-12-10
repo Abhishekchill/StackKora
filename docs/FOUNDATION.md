@@ -221,7 +221,7 @@ The service never runs contributor code, never stores source code, and works onl
 
 | Risk | Control |
 | --- | --- |
-| Forged webhook | Verify GitHub's signature on the raw request; limit body size; ignore repeated delivery IDs |
+| Forged webhook | Verify GitHub's signature on the raw request; limit body size; ignore repeated delivery IDs. The signature covers the body, not `X-GitHub-Delivery`: a captured delivery could be sent again under a new id. The only effect is a harmless second evaluation, so every job must be safe to run twice (the engine is pure: the same inputs give the same decision, tested in `decision.test.ts`) |
 | Stolen app key | Keep it in the host's secret store; short-lived tokens limited to one repo; written rotation steps |
 | PR edits its own rules | Read the contract from the default branch only |
 | PR edits CI to fake a pass | Hold PRs that touch protected paths; accept results only from the expected CI app |
@@ -302,7 +302,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 4. *An empty result is not a good result.* The first home-assistant run held 0 PRs because all 104 were "checking", not because 104 passed. The backtest report counts "checking" PRs as judged; a report where fewer than half of the PRs the rules apply to were judged now says so at the top, and on the terminal: "Most PRs could not be judged. Run stackkora doctor on this contract."
 5. *Start in `observe` mode,* and run `doctor` then a backtest before anything is switched on. Commit statuses expire after about 90 days, so a project that uses them cannot be backtested far back.
 
-**Phase 3b needs.** Not started. In order:
+**Phase 3b needs.** Steps 1 (database) and 2 (webhook receiver) are built; the rest is in `docs/PHASE-3B-PLAN.md`. In order:
 1. The gate, changed on 9 December 2026 (decision 26): steps 1 to 7 of `docs/PHASE-3B-PLAN.md` (up to a working observe mode) are built without waiting for maintainer agreements. Write-back (item 8) waits for at least one maintainer to agree to a trial. Interviews are in `docs/INTERVIEW.md`; no agreements are recorded yet. The plan is `docs/PHASE-3B-PLAN.md`.
 2. Database first: Postgres, Kysely SQL migrations, pg-boss; the engine stays free of it.
 3. The webhook receiver: verify the signature on the raw body before parsing; the app's private key only through `APP_KEY_PATH`.
@@ -349,6 +349,7 @@ Interviews run alongside Phases 2 and 3a, where the backtest gives maintainers s
 | 29 | The first release works on public repositories only; events from private repositories are dropped. Private repositories are removed from the onboarding item until a partner needs them | The security section already says public only; reading private code needs more care and more permissions | A partner with a private repository must wait | Accepted |
 | 30 | Write access means GitHub permission write, maintain or admin. Triage does not count. The step 5 experiment confirms the endpoint and how it treats organisation members, teams and outside collaborators | Triage can label and close issues but cannot push; exempting it would skip the rules for people who are not maintainers of the code | A triager's PRs are checked like anyone's | Accepted |
 | 31 | Order of Phase 3b: observe mode first (steps 1 to 7), write-back (step 8) while a trial runs, onboarding on install (step 9) last. Differs from FOUNDATION's earlier item order, which had write-back before persistence | Observe writes nothing to GitHub, so a trial can start before the comment, label and check exist | Write-back is built after the trial has begun | Accepted |
+| 32 | Step 2 of Phase 3b, the webhook receiver (10 December 2026): body limit 5 MiB (GitHub does not resend a refused event, so the limit is generous); one queue with a job union (`pr`, `commit`, `issue`, `contract`, `installation`), ordered per repository (per installation for installation events); `push` to the default branch is accepted only as a trigger to read the contract again (evaluation always reads it fresh with an ETag, so a missed push is harmless); also accepted: `pull_request_review` (submitted, dismissed) and the `pull_request` actions `review_requested` and `review_request_removed`, which the queue's "changes requested" and "re-requested" rules need | A real event lost to a size limit is lost until the repair job; one queue keeps the order per repository across every kind of event; the review events are inputs to rules we already have | The queue holds jobs of different kinds, so the worker (step 6) must handle each; a 5 MiB body can be read from an unauthenticated sender before the signature is checked (a host in front limits that; there is no rate limit in step 2) | Accepted |
 
 ## GitHub assumptions to test
 

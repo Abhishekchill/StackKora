@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPool, migrate } from '../src/db.ts';
-import { EVALUATE_QUEUE, FAILED_QUEUE, enqueueEvaluation, listFailedEvaluations, requeueFailedEvaluations, setAsideStuckEvaluations, startQueue, workEvaluations, type EvaluationJob } from '../src/queue.ts';
+import { EVALUATE_QUEUE, FAILED_QUEUE, enqueueEvaluation, listFailedEvaluations, requeueFailedEvaluations, setAsideStuckEvaluations, startQueue, workEvaluations, type Job } from '../src/queue.ts';
 import { createTestDatabase, dbDescribe, type TestDatabase } from './testdb.ts';
 
 /** Waits until a condition holds. A hang fails the test after `ms` instead of waiting for ever. */
@@ -12,7 +12,9 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
   }
 }
 
-const job = (repositoryId: number, prNumber: number): EvaluationJob => ({ repositoryId, prNumber });
+const job = (repositoryId: number, prNumber: number): Job => ({ kind: 'pr', repositoryId, prNumber });
+const repoOf = (j: Job): number => ('repositoryId' in j ? j.repositoryId : -1);
+const prOf = (j: Job): number => (j.kind === 'pr' ? j.prNumber : -1);
 
 dbDescribe('the job queue', () => {
   let testDb: TestDatabase;
@@ -34,14 +36,14 @@ dbDescribe('the job queue', () => {
   });
 
   it('delivers a job to a worker, once, with its data', async () => {
-    const seen: EvaluationJob[] = [];
+    const seen: Job[] = [];
     await workEvaluations(boss, async (j) => {
       seen.push(j);
     });
     await enqueueEvaluation(boss, job(1, 42));
     await until('the job to arrive', () => seen.length >= 1);
     await new Promise((r) => setTimeout(r, 1200));
-    expect(seen).toEqual([{ repositoryId: 1, prNumber: 42 }]);
+    expect(seen).toEqual([job(1, 42)]);
   });
 
   it('never runs two jobs of one repository at the same time, and keeps their order', async () => {
@@ -50,7 +52,7 @@ dbDescribe('the job queue', () => {
     let running = 0;
     let most = 0;
     await workEvaluations(boss, (j) => {
-      const id = `${j.repositoryId}/${j.prNumber}`;
+      const id = `${repoOf(j)}/${prOf(j)}`;
       started.push(id);
       running++;
       most = Math.max(most, running);
@@ -80,7 +82,7 @@ dbDescribe('the job queue', () => {
     const started: string[] = [];
     const finish: Array<() => void> = [];
     await workEvaluations(boss, (j) => {
-      started.push(`${j.repositoryId}`);
+      started.push(`${repoOf(j)}`);
       return new Promise<void>((resolve) => finish.push(resolve));
     });
     await enqueueEvaluation(boss, job(20, 1));
@@ -97,7 +99,25 @@ dbDescribe('the job queue', () => {
 
   it('a job needs a repository: there is no way to queue one without it', async () => {
     // @ts-expect-error repositoryId is required
-    await expect(enqueueEvaluation(boss, { prNumber: 1 })).rejects.toThrow(/repositoryId/);
+    await expect(enqueueEvaluation(boss, { kind: 'pr', prNumber: 1 })).rejects.toThrow(/repositoryId/);
+  });
+
+  it('carries every kind of job, and an installation job needs its installation id', async () => {
+    const jobs: Job[] = [
+      { kind: 'commit', repositoryId: 30, sha: 'c'.repeat(40) },
+      { kind: 'issue', repositoryId: 31, issueNumber: 4 },
+      { kind: 'contract', repositoryId: 32 },
+      { kind: 'installation', installationId: 33, action: 'created', repositoryIds: [1, 2] },
+    ];
+    const seen: Job[] = [];
+    await workEvaluations(boss, async (j) => {
+      seen.push(j);
+    });
+    for (const j of jobs) await enqueueEvaluation(boss, j);
+    await until('all four jobs', () => seen.length >= 4);
+    expect(seen).toEqual(expect.arrayContaining(jobs));
+    // @ts-expect-error installationId is required
+    await expect(enqueueEvaluation(boss, { kind: 'installation', action: 'created', repositoryIds: [] })).rejects.toThrow(/installationId/);
   });
 
   describe('a job that always fails', () => {
@@ -122,11 +142,11 @@ dbDescribe('the job queue', () => {
       const attempts: number[] = [];
       const done: string[] = [];
       await workEvaluations(fast, async (j) => {
-        if (j.prNumber === BAD) {
-          attempts.push(j.repositoryId);
+        if (prOf(j) === BAD) {
+          attempts.push(repoOf(j));
           throw new Error('GitHub said no (the reason)');
         }
-        done.push(`${j.repositoryId}/${j.prNumber}`);
+        done.push(`${repoOf(j)}/${prOf(j)}`);
       });
       await enqueueEvaluation(fast, job(5, BAD)); // fails every time
       await enqueueEvaluation(fast, job(5, 2)); // same repository, queued behind it
@@ -137,7 +157,7 @@ dbDescribe('the job queue', () => {
       expect(attempts).toHaveLength(1 + 2); // the first try and 2 retries, then no more
       const failed = await listFailedEvaluations(fast);
       expect(failed).toHaveLength(1);
-      expect(failed[0]).toMatchObject({ repositoryId: 5, prNumber: BAD });
+      expect(failed[0]).toMatchObject({ job: job(5, BAD) });
       expect(failed[0]?.reason).toContain('GitHub said no (the reason)');
     }, 40000);
 
@@ -145,7 +165,7 @@ dbDescribe('the job queue', () => {
       const ran: string[] = [];
       await fast.offWork(EVALUATE_QUEUE);
       await workEvaluations(fast, async (j) => {
-        ran.push(`${j.repositoryId}/${j.prNumber}`);
+        ran.push(`${repoOf(j)}/${prOf(j)}`);
       });
       expect(await requeueFailedEvaluations(fast)).toBe(1);
       await until('the job to run', () => ran.includes(`5/${BAD}`), 15000);
@@ -172,8 +192,8 @@ dbDescribe('the job queue', () => {
         throw new Error(`long ${'x'.repeat(2000)}`);
       });
       await enqueueEvaluation(fast, job(9, 1));
-      await until('the failure to be recorded', async () => (await listFailedEvaluations(fast)).some((f) => f.repositoryId === 9), 20000);
-      const record = (await listFailedEvaluations(fast)).find((f) => f.repositoryId === 9);
+      await until('the failure to be recorded', async () => (await listFailedEvaluations(fast)).some((f) => repoOf(f.job) === 9), 20000);
+      const record = (await listFailedEvaluations(fast)).find((f) => repoOf(f.job) === 9);
       expect(record?.reason.startsWith('long xxx')).toBe(true);
       expect(record?.reason.length).toBe(500);
       expect(record?.reason).not.toContain('file://');
@@ -187,19 +207,19 @@ dbDescribe('the job queue', () => {
         throw new Error(`the process died ${'y'.repeat(600)}`);
       });
       await enqueueEvaluation(fast, job(7, 1));
-      await until('the job to end as failed', async () => (await fast.findJobs(EVALUATE_QUEUE)).some((j) => j.state === 'failed' && (j.data as EvaluationJob).repositoryId === 7), 20000);
+      await until('the job to end as failed', async () => (await fast.findJobs(EVALUATE_QUEUE)).some((j) => j.state === 'failed' && repoOf(j.data as Job) === 7), 20000);
       await fast.offWork(EVALUATE_QUEUE);
       const ran: string[] = [];
       await workEvaluations(fast, async (j) => {
-        ran.push(`${j.repositoryId}/${j.prNumber}`);
+        ran.push(`${repoOf(j)}/${prOf(j)}`);
       });
       await enqueueEvaluation(fast, job(7, 2));
       await new Promise((r) => setTimeout(r, 2000));
       expect(ran).not.toContain('7/2'); // held back by the failed job
       expect(await setAsideStuckEvaluations(fast)).toBe(1);
       await until('the next job to run', () => ran.includes('7/2'), 15000);
-      const record = (await listFailedEvaluations(fast)).find((f) => f.repositoryId === 7);
-      expect(record?.prNumber).toBe(1);
+      const record = (await listFailedEvaluations(fast)).find((f) => repoOf(f.job) === 7);
+      expect(record && prOf(record.job)).toBe(1);
       expect(record?.reason.startsWith('the process died yyy')).toBe(true);
       expect(record?.reason).toHaveLength(500);
       expect(await setAsideStuckEvaluations(fast)).toBe(0);

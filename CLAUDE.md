@@ -8,7 +8,7 @@ Read it before planning any work. It is the source of truth for scope.
 
 ## Current status
 
-- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 266 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) is under way by `docs/PHASE-3B-PLAN.md`: steps 1 to 7 (up to a working observe mode) are built without waiting for maintainer agreements (decision 26, 9 December 2026); step 8, write-back, waits for at least one maintainer to agree to a trial. Step 1 (database: `apps/server` migrations, pg-boss queue) is built and waits for the owner's commit; step 2 (webhook receiver) is next. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
+- Phase: 3a (Engine and backtest) is DONE; the gate is met (3 of 266 merged outside PRs held across five repos with final contracts, each explained; see `docs/BACKTEST-SUMMARY.md`). Phase 3b (GitHub App) is under way by `docs/PHASE-3B-PLAN.md`: steps 1 to 7 (up to a working observe mode) are built without waiting for maintainer agreements (decision 26, 9 December 2026); step 8, write-back, waits for at least one maintainer to agree to a trial. Step 1 (database: `apps/server` migrations, pg-boss queue) is committed; step 2 (webhook receiver, decision 32) is built and waits for the owner's commit; step 3 (app authentication) is next. What 3b needs: `docs/FOUNDATION.md`, "Phase 3b needs".
 - Decided on 8 December 2026: no AI-written questions in the first release; limit
   PRs that are `ready` at once; 15 hours a week.
 - Engine stages: 1 contract schema (done), 2 facts and results (done), 3 the seven
@@ -90,5 +90,5 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
   Markdown report with totals and reasons only (no PR, author or title). `--private-details` also writes the per-PR
   lists to `interviews/` (gitignored; refuses otherwise). Never publish those. Needs `GITHUB_TOKEN` (or `gh auth token`). Read-only.
 
-There is no server yet. TypeScript stays on 6.0 until typescript-eslint
+The server (`apps/server`) needs `GITHUB_WEBHOOK_SECRET` (32+ characters), `DATABASE_URL` and optionally `PORT`; it has no worker yet. TypeScript stays on 6.0 until typescript-eslint
 supports 7.

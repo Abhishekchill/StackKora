@@ -62,6 +62,10 @@ export function createPool(connectionString: string): pg.Pool {
   return new pg.Pool({
     connectionString,
     max: 10,
+    // A database that is down or slow must make the webhook answer with an error in seconds (GitHub gives up
+    // after 10 s and does not resend), not hang. Migrations are small; a long one needs its own pool.
+    connectionTimeoutMillis: 3000,
+    statement_timeout: 5000,
     types: {
       getTypeParser: ((oid: number, format?: 'text' | 'binary') => {
         if (oid !== BIGINT) return pg.types.getTypeParser(oid, format as 'text');
