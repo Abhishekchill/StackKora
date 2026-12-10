@@ -30,7 +30,19 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   return {
     url: url.href,
     drop: async () => {
-      await admin.query(`drop database if exists ${name} with (force)`);
+      // No `with (force)`: that would silently cut off any pool or pg-boss a test forgot to close, and
+      // the cut-off connections then emit errors. A forgotten one makes the drop fail with a clear message.
+      // A closed connection can take a moment to leave the server, so wait for it a little.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await admin.query(`drop database if exists ${name}`);
+          break;
+        } catch (error) {
+          if ((error as { code?: string }).code !== '55006') throw error;
+          if (attempt >= 50) throw new Error(`Cannot drop ${name}: a pool or pg-boss instance is still open. Close it before dropping the test database.`, { cause: error });
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
       await admin.end();
     },
   };

@@ -235,6 +235,7 @@ The service never runs contributor code, never stores source code, and works onl
 
 ### When things fail
 
+- **Lost database connections.** A database restart or failover closes connections the server holds. Every `pg` pool and pg-boss has an `error` listener that logs the message only (no connection settings) and reconnects, so this never crashes the process (tested with `pg_terminate_backend`).
 - **Missed events.** GitHub allows 10 seconds to respond and [does not resend failed deliveries](https://docs.github.com/webhooks/using-webhooks/handling-failed-webhook-deliveries). The hourly repair job compares our records with GitHub and fixes gaps.
 - **GitHub limits.** An installation gets [at least 5,000 requests an hour, with content creation capped at 500](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). Editing one comment and posting only on change keeps us well below that.
 - **Our outage.** Statuses go stale, but nothing is closed. The docs will advise against making the check mandatory for merging until a project trusts it.

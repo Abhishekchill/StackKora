@@ -1,4 +1,5 @@
 import { PgBoss, type Db, type JobWithMetadata } from 'pg-boss';
+import { describeError, logToConsole, type ErrorLog } from './db.ts';
 
 export const EVALUATE_QUEUE = 'evaluate';
 export const FAILED_QUEUE = 'evaluate_failed';
@@ -35,8 +36,11 @@ const REASON_MAX = 500;
  * Strict order has a price: a job that has failed for good would hold back its repository for ever. So a
  * job that fails every time is retried with backoff, then moved aside (see `workEvaluations`).
  */
-export async function startQueue(connectionString: string, retry: Partial<Retry> = {}): Promise<PgBoss> {
+export async function startQueue(connectionString: string, retry: Partial<Retry> = {}, log: ErrorLog = logToConsole): Promise<PgBoss> {
   const boss = new PgBoss(connectionString);
+  // pg-boss emits 'error' when one of its connections fails (the database restarted, a connection was
+  // terminated). With no listener that would crash the process; it reconnects by itself.
+  boss.on('error', (error) => log(describeError('the job queue lost a database connection; it will reconnect', error)));
   await boss.start();
   await boss.createQueue(FAILED_QUEUE, { retentionSeconds: FAILED_KEPT_SECONDS });
   await boss.createQueue(EVALUATE_QUEUE, { policy: 'key_strict_fifo', ...RETRY, ...retry });

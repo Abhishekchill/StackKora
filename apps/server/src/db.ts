@@ -57,9 +57,25 @@ export type Database = {
 
 const BIGINT = 20;
 
-/** A pool whose bigint columns come back as numbers. GitHub ids are far below 2^53; anything above is refused, not rounded. */
-export function createPool(connectionString: string): pg.Pool {
-  return new pg.Pool({
+export type ErrorLog = (line: string) => void;
+export const logToConsole: ErrorLog = (line) => console.error(line);
+
+/**
+ * One log line for a connection problem: where, and the error's message only. Never the error object, which
+ * carries the host, user and settings of the connection, and never a connection string.
+ */
+export const describeError = (where: string, error: unknown): string => `${where}: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}`;
+
+/**
+ * A pool whose bigint columns come back as numbers. GitHub ids are far below 2^53; anything above is refused, not rounded.
+ *
+ * A connection that is idle in the pool can be closed by the database (a restart, a failover, an
+ * administrator). pg then emits 'error' on the pool, and an 'error' event with no listener crashes the
+ * process. So the pool always has one: it logs the message and carries on. pg has already dropped the dead
+ * connection, and the next query opens a new one.
+ */
+export function createPool(connectionString: string, log: ErrorLog = logToConsole): pg.Pool {
+  const pool = new pg.Pool({
     connectionString,
     max: 10,
     // A database that is down or slow must make the webhook answer with an error in seconds (GitHub gives up
@@ -77,6 +93,8 @@ export function createPool(connectionString: string): pg.Pool {
       }) as typeof pg.types.getTypeParser,
     },
   });
+  pool.on('error', (error) => log(describeError('an idle database connection failed; the pool will reconnect', error)));
+  return pool;
 }
 
 export const createDb = (pool: pg.Pool): Kysely<Database> => new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });

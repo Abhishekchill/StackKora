@@ -115,7 +115,8 @@ export const mutants: [string, string, string][] = [
   ["apps/server/src/config.ts", "port < 1 ||", "port < 0 ||"],
   ["apps/server/src/config.ts", "port > 65535", "port > 65536"],
   ["apps/server/src/config.ts", "if (problems.length > 0) throw", "if (problems.length > 99) throw"],
-  ["apps/server/src/index.ts", "process.exit(1);", "process.exit(0);"],
+  ["apps/server/src/index.ts", "never their values.\n  console.error(`stackkora server cannot start: ${(error as Error).message}`);\n  process.exit(1);", "never their values.\n  console.error(`stackkora server cannot start: ${(error as Error).message}`);\n  process.exit(0);"],
+  ["apps/server/src/index.ts", "loadAppKey(config.appKeyPath);\n} catch (error) {\n  console.error(`stackkora server cannot start: ${(error as Error).message}`);\n  process.exit(1);", "loadAppKey(config.appKeyPath);\n} catch (error) {\n  console.error(`stackkora server cannot start: ${(error as Error).message}`);\n  process.exit(0);"],
   ["apps/server/src/events.ts", "'review_requested', 'review_request_removed']", "'review_requested']"],
   ["apps/server/src/events.ts", "'review_requested', 'review_request_removed']", "'review_request_removed']"],
   ["apps/server/src/events.ts", "repoEvent(['submitted', 'dismissed']", "repoEvent(['submitted']"],
@@ -222,4 +223,10 @@ export const mutants: [string, string, string][] = [
   ["apps/server/src/config.ts", "!/^[A-Za-z0-9._-]{1,64}$/.test(appId)", "!/^[A-Za-z0-9_-]{1,64}$/.test(appId)"],
   ["apps/server/src/config.ts", "if (!isAbsolute(appKeyPath))", "if (appKeyPath === '')"],
   ["apps/server/src/index.ts", "  loadAppKey(config.appKeyPath);\n", ""],
+  // Idle connections that the database closes must never crash the process.
+  ["apps/server/src/db.ts", "pool.on('error', (error) =>", "pool.on('connect', (error) =>"],
+  ["apps/server/src/db.ts", "error.message.slice(0, 200)", "error.message"],
+  ["apps/server/src/db.ts", "error instanceof Error ? error.message.slice(0, 200) : 'unknown error'", "String(error)"],
+  ["apps/server/src/queue.ts", "boss.on('error', (error) =>", "boss.on('stopped', (error) =>"],
+  ["apps/server/src/queue.ts", "describeError('the job queue lost a database connection; it will reconnect', error)", "String(error)"],
 ];
