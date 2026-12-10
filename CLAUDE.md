@@ -75,8 +75,11 @@ Run `nvm use` first (Node 26, from `.nvmrc`).
   `STACKKORA_SKIP_DB_TESTS=1` skips them on purpose, and CI never does)
 - `pnpm lint`
 - `pnpm mutate` mutation check: breaks the code on purpose, one small change at a time, and the tests must fail
-  each time (`scripts/mutate.ts`, mutants in `scripts/mutants.ts`; `--only=<text>`, `--keep`). Exit 1 if a mutant
-  survives. **Mutation testing runs only in a temporary copy, never in the working tree** (a mutant once reached
+  each time (`scripts/mutate.ts`, mutants in `scripts/mutants.ts`; `--changed`, `--only=<text>`, `--keep`). Exit 1
+  if a mutant survives. **Per step, run only `pnpm mutate --changed`** (mutants of files changed since the last
+  commit, so run it before the owner commits; add mutants for new code first, and it names changed source files
+  that have none). **Run the full `pnpm mutate` once at the end of each phase and before any release** (it takes
+  over an hour). **Mutation testing runs only in a temporary copy, never in the working tree** (a mutant once reached
   a commit). Never apply a mutant by hand in the repo. The script ends by checking the working tree is untouched.
   A test for code that could loop forever must run it in a child process with a timeout (a Vitest timeout cannot
   stop a loop that blocks the thread; see `names.test.ts`). CI has `timeout-minutes: 10`; Vitest `testTimeout` is 10 s.
