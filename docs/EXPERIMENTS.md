@@ -227,3 +227,20 @@ by naming it in `creators`. A status from someone else with the same context is 
 
 In a backtest the statuses created after the end are dropped. If a contract needs statuses and
 the commit has none at all, the CI fact is **unknown** (they may have expired), not a missing check.
+
+## Phase 3b step 3: app authentication, live check (10 December 2026, sandbox)
+
+Run by the owner with `scripts/live-check-app-auth.ts` against the sandbox App and `Abhishekchill/stackkora-sandbox`,
+once read-only and once with `--write`. Both runs: every line PASS, exit 0.
+
+| Question | Result |
+| --- | --- |
+| Does GitHub accept the app JWT (RS256, `iat` 60 s back, `exp` 8 minutes ahead)? | Yes. The installation of the sandbox was found with it. |
+| How long is an installation token? | **390 characters.** GitHub already issues tokens far longer than the 255 the CLI once allowed, and has announced a new, longer format (about 520). The code assumes only "no whitespace". |
+| Is a second request for the same token served from memory? | Yes: one request to GitHub for two calls. |
+| Does the read token read what evaluating needs? | Yes (HTTP 200): the repository, its contents, pull requests, issues and workflow runs, and the latest commit. |
+| Is the read token refused for writes? | Yes (HTTP 403): creating a check run, writing a file (an empty body, so nothing could have been created) and commenting on an issue. |
+| Does the write token work, and is it a different token? | Yes. A neutral check run was created on the sandbox (201). |
+| Is a token for one repository refused on another? | **Not checked live.** The app is installed on the sandbox only, so the cross-repository check was skipped. One-repository scoping is covered by the unit tests, which prove that the token request names exactly one `repository_ids` entry; the check that GitHub then enforces it is still open and can be run later with `OTHER_REPO=...` once the app is installed on a second repository. |
+
+Consequence: nothing to change in the design. `docs/PHASE-3B-PLAN.md` step 3 records the same result.

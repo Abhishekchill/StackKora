@@ -25,7 +25,7 @@ describe('resolveToken', () => {
   });
 
   it('refuses a malformed token without repeating it', () => {
-    for (const bad of [`${CANARY} extra`, `${CANARY}\nX-Evil: 1`, 'a'.repeat(300), 'tok\u0000en']) {
+    for (const bad of [`${CANARY} extra`, `${CANARY}\nX-Evil: 1`, 'tok\u0000en']) {
       let message = '';
       try {
         resolveToken({ GITHUB_TOKEN: bad }, () => null);
@@ -36,6 +36,12 @@ describe('resolveToken', () => {
       expect(message).not.toContain('CANARY');
       expect(message).not.toContain('Evil');
     }
+  });
+});
+
+describe('token length', () => {
+  it('assumes no length: GitHub is moving to longer tokens (about 520 characters)', () => {
+    for (const length of [20, 255, 256, 520, 4000]) expect(resolveToken({ GITHUB_TOKEN: 'a'.repeat(length) }, () => null)).toBe('a'.repeat(length));
   });
 });
 

@@ -14,13 +14,14 @@ export function ghAuthToken(): string | null {
 
 /**
  * GITHUB_TOKEN first, then `gh auth token`. Messages never contain the token.
- * A token with spaces or line breaks is refused so it cannot add headers to a request.
+ * A token with spaces or line breaks is refused so it cannot add headers to a request. No length is assumed:
+ * GitHub is moving to longer tokens.
  */
 export function resolveToken(env: Record<string, string | undefined>, runGh: () => string | null = ghAuthToken): string {
   const token = (env['GITHUB_TOKEN']?.trim() || runGh()?.trim()) ?? '';
   if (token === '') throw new TokenError('No GitHub token found. Set GITHUB_TOKEN, or sign in with `gh auth login`.');
-  if (token.length > 255 || !/^[\x21-\x7e]+$/.test(token)) {
-    throw new TokenError('The GitHub token looks malformed (too long, or it contains spaces or other unusual characters).');
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new TokenError('The GitHub token looks malformed (it contains spaces or other unusual characters).');
   }
   return token;
 }

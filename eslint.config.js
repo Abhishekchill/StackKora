@@ -7,6 +7,11 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.strict,
   {
+    // A test that indexes into a result it just checked has nothing better to do than assert it exists.
+    files: ['**/*.test.ts'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
+  {
     // The engine gets facts as input: no packages (except zod and yaml), Node APIs, network or clock.
     // ponytail: catches mistakes, not deliberate evasion (e.g. dynamic import()).
     files: ['packages/engine/src/**/*.ts'],

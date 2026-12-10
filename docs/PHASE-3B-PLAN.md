@@ -88,18 +88,80 @@ runs the jobs (step 6), and the 30-day cleanup of `webhook_deliveries` (step 6, 
 
 ### Step 3. App authentication
 
-Build: register the GitHub App, then installation tokens from a signed app JWT. The key is read only through
-`APP_KEY_PATH`. Tokens are short-lived and limited to one repository.
+Built 10 December 2026 (decision 33). Code: `packages/github/src/appAuth.ts` (app JWT, installation tokens,
+cache), `apps/server/src/appKey.ts` (the key file), settings in `apps/server/src/config.ts`. The sandbox App
+and repository from the experiments are used for the live check; the production App is registered at
+deployment, when the webhook URL exists.
 
-Permissions, as in FOUNDATION: Metadata, Contents, Issues read; Actions, Commit statuses read; Checks write;
-Pull requests write. Nothing more. Webhook events to subscribe: `pull_request`, `issues`, `check_run`,
-`workflow_run`, `status`, `installation`, `installation_repositories`, `label`.
+**Settings:** `APP_ID` (the app id or client id, used as the JWT `iss`) and `APP_KEY_PATH` (an absolute path;
+the key itself is never put in a setting).
 
-Proves:
-- Against a real test repository, a token reads what the engine needs and is refused for what it should not
-  do (for example writing contents).
-- Nothing prints, logs or caches the key or a token (a test with a canary, as the backtest already has).
-- Each permission is used by something. Any permission nothing uses is removed.
+**The key file.** The server refuses to start (exit 1, a message naming the problem and never the contents) if
+the file is missing, is not a regular file, cannot be read, can be read by group or others (any mode bit in
+`0o077`; 600 or 400 pass), is not a private key, is not RSA, or is under 2048 bits. The file is opened once and
+checked on that handle. The key is kept as a Node `KeyObject`, never as text. Start-up stays offline: a wrong
+`APP_ID` shows in the live check, and in the first token request.
+
+**App JWT.** RS256; `iat` 60 s in the past (clock drift), `exp` 8 minutes ahead (9 minutes in all; GitHub
+allows 10). A new one is signed for every token request; none is kept.
+
+**Installation tokens.** `POST /app/installations/{id}/access_tokens` with `repository_ids` (one repository)
+and an explicit permission set, never the app's full set:
+
+| Set | Permissions | Used for |
+| --- | --- | --- |
+| `read` | metadata, contents, issues, actions, statuses, pull_requests, checks: all read | evaluating in observe mode (steps 4 to 7) |
+| `write` | the same, with checks and pull_requests raised to write | step 8 only; nothing asks for it before |
+
+The cache is in memory only (never on disk or in the database; the package has no database import). A token is
+reused until fewer than 5 minutes remain **by the `expires_at` GitHub sent**, not by an assumed hour. At most
+1000 tokens are held (the oldest goes first); tokens close to expiry are dropped when there is a new one to
+keep. Callers asking for the same token at the same time share one request. A failure is never cached.
+`invalidate` drops one token and `forget(installationId)` drops an installation's (the suspend and delete
+webhooks will call it). `request()` calls the API with the token: on a **401 with a token that came from the
+cache** it drops that token, gets a fresh one and sends the request once more; a second 401 is returned, never
+retried again. A 401 on a token fetched just for that request is returned at once.
+
+**No assumption about the token.** Only "no whitespace or control characters". No length (GitHub is moving to
+a longer format, about 520 characters) and no prefix. Tested with 20, 40, 255, 520 and 4000 characters. The CLI's
+`resolveToken` lost its 255-character cap for the same reason (decision 33). A reply over 64 KiB is refused.
+
+**Permission audit.** Metadata: implied by every call. Contents: the contract file and the changed files
+(step 4, 5). Issues: accepted and linked issues (step 5). Actions: workflow runs held for approval (step 5).
+Commit statuses: required checks that are commit statuses (step 5). Pull requests read: the PR, its files,
+reviews and requested reviewers (step 5). Checks read: required check runs (step 5). Checks write: the gate's
+check run (step 8). Pull requests write: the status comment and labels (step 8). Nothing is requested that no step
+uses. Webhook events to subscribe: `pull_request`, `pull_request_review`, `issues`, `check_run`, `workflow_run`,
+`status`, `push`, `installation`, `installation_repositories`.
+
+Proves (tests in `packages/github/test/appAuth.test.ts` and `apps/server/test`):
+- The JWT is RS256, verifies with the public key, and has exactly the claims above; a new one for every request.
+- The token request names one repository and exactly the permissions of the set.
+- The cache follows `expires_at` (tested with a 10-minute and a 2-minute token, and a one-hour token), shares
+  concurrent requests, forgets failures, and is bounded.
+- The 401 rule, both paths: a cached token is replaced and the request retried once; a second 401 is reported;
+  other statuses are not retried.
+- A canary key and token never appear in any error, stack, console or stderr output, printed object, or in the
+  error of a `fetch` that itself repeats the request. The assertions are booleans, so a failure does not print the
+  secret into the test output.
+- The server does not start with a missing, unreadable, empty, non-RSA, short, or group/other-readable key
+  (tested with real files and modes, and in a spawned server process).
+- Against GitHub itself: `scripts/live-check-app-auth.ts` (below).
+
+**Live check** (run by the owner, with the sandbox App; nothing is created unless `--write`):
+
+```bash
+export APP_ID=123456
+export APP_KEY_PATH="$HOME/.keys/stackkora.pem"   # absolute, chmod 600
+export REPO=Abhishekchill/stackkora-sandbox
+node scripts/live-check-app-auth.ts           # read-only
+node scripts/live-check-app-auth.ts --write   # also creates ONE neutral check run on the sandbox
+OTHER_REPO=owner/another-repo node scripts/live-check-app-auth.ts --write   # also: a token for REPO is refused on another repo
+```
+
+Result on 10 December 2026 (sandbox, both runs): all PASS, exit 0; the installation token is 390 characters; the cross-repository line was skipped because the app is installed on the sandbox only, so one-repository scoping rests on the unit tests until the app is installed on a second repository (`docs/EXPERIMENTS.md`). Expected: every line `PASS`, the last line "All checks passed.", exit 0. The read token reads the repository,
+its contents, pull requests, issues and workflow runs (200), and is refused (403) when it tries to create a
+check run, write a file, or comment. With `--write`, the write token creates a check run (201).
 
 ### Step 4. Contract from the default branch
 

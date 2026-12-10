@@ -44,7 +44,7 @@ export function costBetween(before: RateLimits, after: RateLimits): Record<keyof
   return { core: one('core'), graphql: one('graphql'), search: one('search') };
 }
 
-function checkPath(path: string): void {
+export function checkPath(path: string): void {
   const [pathOnly = ''] = path.split('?');
   if (!/^\/[A-Za-z0-9._~\-/?=&%,:+]+$/.test(path) || path.includes('//') || pathOnly.includes('..')) {
     throw new GitHubError('Refusing a request: the path is not a plain GitHub API path.');

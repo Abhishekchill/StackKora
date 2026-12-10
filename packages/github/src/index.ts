@@ -6,3 +6,5 @@ export { EXCLUDE_REASONS, ONE_PR_QUERY, buildFacts, checkPublic, excludeReason, 
 export type { Context, ExcludeReason, RawPr, Reader, Rebuilt } from './past.ts';
 export { readSample } from './doctor.ts';
 export type { Sample } from './doctor.ts';
+export { AppAuthError, GitHubAppAuth, PERMISSIONS, signAppJwt } from './appAuth.ts';
+export type { AppAuthOptions, PermissionSet, Target } from './appAuth.ts';
