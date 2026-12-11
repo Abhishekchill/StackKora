@@ -4,7 +4,7 @@ import { BROKEN, TARGET, VALID, VALID_2, fakeRepo, type Entry } from '../../../p
 import { refreshContract } from '../src/contract.ts';
 import { createDb, createPool, migrate, type Database } from '../src/db.ts';
 import { forgetInstallation, forgetRepositories } from '../src/forget.ts';
-import { createTestDatabase, dbDescribe, type TestDatabase } from './testdb.ts';
+import { createTestDatabase, dbDescribe, terminateUnnoticed, type TestDatabase } from './testdb.ts';
 
 const file = (content: string): Entry => ({ type: 'file', content });
 
@@ -143,6 +143,14 @@ dbDescribe('refreshContract', () => {
       await expect(refresh(t)).rejects.toThrow(/HTTP 500/);
       expect(await stored()).toEqual(before);
     }
+  });
+
+  it('recovers when the database closed every connection', async () => {
+    const t = fakeRepo({ file: file(VALID) });
+    await refresh(t);
+    terminateUnnoticed(testDb.url);
+    expect(await refresh(t)).toMatchObject({ state: 'ready' });
+    expect(logs.join()).toMatch(/trying once more/);
   });
 
   it('never puts the file or a token in a log line or an error', async () => {

@@ -1,7 +1,7 @@
 import { parseContractText, type Contract } from '@stackkora/engine';
 import { readContractFile, readRepository, type ContractFile, type GitHubAppAuth, type Repository } from '@stackkora/github';
 import type { Kysely } from 'kysely';
-import type { Database, ErrorLog } from './db.ts';
+import { retryLostConnection, type Database, type ErrorLog } from './db.ts';
 
 export type ContractState =
   /** Evaluate with `contract`. `problems` is not empty when the file is broken now and this is the last valid one. */
@@ -22,7 +22,12 @@ const CLEARED = { contract_yaml: null, contract_version: null, contract_error: n
  * the stored ETag. If GitHub cannot be read it throws and changes nothing, so the job is retried: a stored
  * copy may be out of date, and missing information is "unknown".
  */
-export async function refreshContract({ db, auth, log }: ContractDeps, installationId: number, repositoryId: number): Promise<ContractState> {
+export function refreshContract(deps: ContractDeps, installationId: number, repositoryId: number): Promise<ContractState> {
+  // Every step can safely be done twice, so a lost database connection repeats the whole refresh.
+  return retryLostConnection(() => refreshOnce(deps, installationId, repositoryId), deps.log);
+}
+
+async function refreshOnce({ db, auth, log }: ContractDeps, installationId: number, repositoryId: number): Promise<ContractState> {
   const target = { installationId, repositoryId };
   const repo = await readRepository(auth, target);
   if (repo.isPrivate) {

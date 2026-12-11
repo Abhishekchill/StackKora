@@ -68,6 +68,40 @@ export const logToConsole: ErrorLog = (line) => console.error(line);
  */
 export const describeError = (where: string, error: unknown): string => `${where}: ${error instanceof Error ? error.message.slice(0, 200) : 'unknown error'}`;
 
+const LOST_CODES = new Set([
+  '57P01', // the server is shutting this connection down (restart, administrator)
+  '57P02', // the server crashed
+  '57P03', // the server is starting up
+  '08006', // connection failure
+  'ECONNRESET',
+  'EPIPE',
+]);
+
+/** Was the connection to the database lost? Anything else (a constraint, a timeout, a refusal) is not. */
+export function isLostConnection(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  // The two messages are pg's own, for a socket that closed and for a client that already failed.
+  return (typeof code === 'string' && LOST_CODES.has(code)) || /^(Connection terminated|Client has encountered a connection error)/.test(error.message);
+}
+
+/**
+ * Runs `run`, and once more if the connection was lost. After a database restart or failover the pool can
+ * hand out a connection that is already dead, before it has heard so. The short wait lets it hear about the
+ * others. Only for work that is safe to do twice: a transaction whose commit was lost is repeated.
+ */
+// ponytail: one retry after 100 ms. A longer outage is reported, and the caller retries or answers 5xx.
+export async function retryLostConnection<T>(run: () => Promise<T>, log: ErrorLog = logToConsole): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isLostConnection(error)) throw error;
+    log(describeError('a database connection was lost; trying once more', error));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return run();
+  }
+}
+
 /**
  * A pool whose bigint columns come back as numbers. GitHub ids are far below 2^53; anything above is refused, not rounded.
  *
@@ -96,6 +130,10 @@ export function createPool(connectionString: string, log: ErrorLog = logToConsol
     },
   });
   pool.on('error', (error) => log(describeError('an idle database connection failed; the pool will reconnect', error)));
+  // While a connection is checked out (a transaction), the pool is not listening to it. If it closes between
+  // two queries it emits 'error', which with no listener would crash the process. The next query fails and
+  // reports it, so this listener has nothing to do.
+  pool.on('connect', (client) => client.on('error', () => {}));
   return pool;
 }
 

@@ -3,7 +3,7 @@ import type { Kysely } from 'kysely';
 import { sql } from 'kysely';
 import { fromKysely, type PgBoss } from 'pg-boss';
 import type { Writable } from 'node:stream';
-import type { Database } from './db.ts';
+import { retryLostConnection, type Database } from './db.ts';
 import { routeEvent } from './events.ts';
 import { enqueueEvaluation } from './queue.ts';
 import { verifySignature } from './signature.ts';
@@ -99,7 +99,9 @@ export function buildApp({ secret, db, boss, enqueue = enqueueEvaluation, logStr
 
     const { job, action, repositoryId } = routed;
     try {
-      const queued = await db.transaction().execute(async (trx) => {
+      // Retried once if the connection was lost: GitHub does not send a delivery again. If the first try had
+      // committed after all, the second finds the delivery id and answers "duplicate": the job was saved.
+      const queued = await retryLostConnection(() => db.transaction().execute(async (trx) => {
         const saved = await trx
           .insertInto('webhook_deliveries')
           .values({ delivery_id: delivery, event })
@@ -109,7 +111,7 @@ export function buildApp({ secret, db, boss, enqueue = enqueueEvaluation, logStr
         if (saved === undefined) return false;
         await enqueue(boss, job, fromKysely(trx));
         return true;
-      });
+      }), (line) => request.log.warn(line));
       request.log.info({ delivery, event, action, repositoryId, outcome: queued ? 'queued' : 'duplicate' }, 'webhook handled');
       return reply.code(queued ? 202 : 200).send({ status: queued ? 'queued' : 'duplicate' });
     } catch (error) {

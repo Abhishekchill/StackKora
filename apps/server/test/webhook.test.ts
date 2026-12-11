@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BODY_LIMIT, buildApp } from '../src/app.ts';
 import { createDb, createPool, migrate, type Database } from '../src/db.ts';
 import { EVALUATE_QUEUE, enqueueEvaluation, startQueue } from '../src/queue.ts';
-import { createTestDatabase, dbDescribe, type TestDatabase } from './testdb.ts';
+import { createTestDatabase, dbDescribe, terminateUnnoticed, type TestDatabase } from './testdb.ts';
 
 const SECRET = 'webhook-secret-canary-0123456789abcdef';
 const sign = (body: Buffer | string, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
@@ -271,6 +271,40 @@ dbDescribe('the webhook receiver', () => {
       const ready = await down.inject({ method: 'GET', url: '/readyz' });
       expect(ready.statusCode).toBe(503);
       await dead.destroy();
+    });
+
+    it('retries once when the connection was lost, and queues the job once', async () => {
+      let tries = 0;
+      const flaky = newApp({
+        enqueue: async (b, job, tx) => {
+          if (++tries === 1) throw Object.assign(new Error('terminating connection'), { code: '57P01' });
+          await enqueueEvaluation(b, job, tx);
+        },
+      });
+      expect((await send(prPayload(), { target: flaky })).statusCode).toBe(202);
+      expect(tries).toBe(2);
+      expect(await jobs()).toHaveLength(1);
+      expect(await deliveries()).toHaveLength(1);
+    });
+
+    it('does not retry any other failure', async () => {
+      let tries = 0;
+      const failing = newApp({
+        enqueue: async () => {
+          tries++;
+          throw Object.assign(new Error('duplicate key'), { code: '23505' });
+        },
+      });
+      expect((await send(prPayload(), { target: failing })).statusCode).toBe(500);
+      expect(tries).toBe(1);
+    });
+
+    it('still saves the event right after the database closed every connection', async () => {
+      await send(prPayload({ pull_request: { number: 1 } })); // the pool now holds a connection
+      terminateUnnoticed(testDb.url);
+      const res = await send(prPayload({ pull_request: { number: 2 } }));
+      expect(res.statusCode).toBe(202);
+      expect(await jobs()).toHaveLength(2);
     });
 
     it('gives the database 3 seconds to connect and 5 to answer a query', () => {

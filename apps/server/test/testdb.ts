@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import pg from 'pg';
 import { describe } from 'vitest';
 
@@ -46,4 +48,26 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       await admin.end();
     },
   };
+}
+
+/**
+ * Ends every other connection to the database, and does not let this process react: it blocks until the
+ * connections are gone, so a pool still believes it holds good ones. This forces the race that a database
+ * restart causes (and that CI hit by chance): the pool hands out a connection that is already dead.
+ */
+export function terminateUnnoticed(url: string): void {
+  const script = `
+    import pg from 'pg';
+    const client = new pg.Client({ connectionString: process.env.TERMINATE_URL });
+    await client.connect();
+    const done = await client.query('select pg_terminate_backend(pid, 5000) as ok from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()');
+    await client.end();
+    if (done.rows.some((r) => !r.ok)) process.exit(1);`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: join(import.meta.dirname, '..'),
+    env: { ...process.env, TERMINATE_URL: url },
+    timeout: 8000,
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) throw new Error(`could not terminate the connections: ${result.stderr.slice(0, 300)}`);
 }
