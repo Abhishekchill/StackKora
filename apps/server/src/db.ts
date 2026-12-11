@@ -23,6 +23,8 @@ export type Database = {
     mode: Generated<'observe' | 'enforce'>;
     contract_version: string | null;
     contract_error: string | null;
+    contract_yaml: Generated<string | null>;
+    contract_etag: Generated<string | null>;
     created_at: Generated<Date>;
     updated_at: Generated<Date>;
   };

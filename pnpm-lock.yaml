@@ -215,6 +215,12 @@ importers:
 
   apps/server:
     dependencies:
+      '@stackkora/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@stackkora/github':
+        specifier: workspace:*
+        version: link:../../packages/github
       fastify:
         specifier: ^5.12.8
         version: 5.12.8

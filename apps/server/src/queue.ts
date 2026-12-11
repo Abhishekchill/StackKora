@@ -10,10 +10,10 @@ export const FAILED_QUEUE = 'evaluate_failed';
  * Every job must be safe to run twice: a captured delivery can be replayed (see docs/FOUNDATION.md).
  */
 export type Job =
-  | { kind: 'pr'; repositoryId: number; prNumber: number }
-  | { kind: 'commit'; repositoryId: number; sha: string }
-  | { kind: 'issue'; repositoryId: number; issueNumber: number }
-  | { kind: 'contract'; repositoryId: number }
+  | { kind: 'pr'; installationId: number; repositoryId: number; prNumber: number }
+  | { kind: 'commit'; installationId: number; repositoryId: number; sha: string }
+  | { kind: 'issue'; installationId: number; repositoryId: number; issueNumber: number }
+  | { kind: 'contract'; installationId: number; repositoryId: number }
   | { kind: 'installation'; installationId: number; action: string; repositoryIds: number[] };
 
 /** Jobs with the same key run one at a time, in order: the repository, or the installation for its own events. */

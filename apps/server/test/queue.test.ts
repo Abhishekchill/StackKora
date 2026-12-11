@@ -12,7 +12,7 @@ async function until(what: string, check: () => boolean | Promise<boolean>, ms =
   }
 }
 
-const job = (repositoryId: number, prNumber: number): Job => ({ kind: 'pr', repositoryId, prNumber });
+const job = (repositoryId: number, prNumber: number): Job => ({ kind: 'pr', installationId: 1, repositoryId, prNumber });
 const repoOf = (j: Job): number => ('repositoryId' in j ? j.repositoryId : -1);
 const prOf = (j: Job): number => (j.kind === 'pr' ? j.prNumber : -1);
 
@@ -104,9 +104,9 @@ dbDescribe('the job queue', () => {
 
   it('carries every kind of job, and an installation job needs its installation id', async () => {
     const jobs: Job[] = [
-      { kind: 'commit', repositoryId: 30, sha: 'c'.repeat(40) },
-      { kind: 'issue', repositoryId: 31, issueNumber: 4 },
-      { kind: 'contract', repositoryId: 32 },
+      { kind: 'commit', installationId: 1, repositoryId: 30, sha: 'c'.repeat(40) },
+      { kind: 'issue', installationId: 1, repositoryId: 31, issueNumber: 4 },
+      { kind: 'contract', installationId: 1, repositoryId: 32 },
       { kind: 'installation', installationId: 33, action: 'created', repositoryIds: [1, 2] },
     ];
     const seen: Job[] = [];

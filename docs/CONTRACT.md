@@ -6,6 +6,13 @@ settings are errors, so a typo is reported instead of ignored.
 A file with a newer `version` than this StackKora supports gets one error telling
 the author to update StackKora or use the supported version.
 
+## How the app reads it
+
+The app reads the file again before it evaluates, only from the default branch. It must be a regular file: a
+**symlink**, a folder or a submodule counts as broken. If a new version is broken, the last valid one stays in
+use and the problems are recorded. If the file is **deleted**, StackKora stops checking the repository. It only
+works on public repositories: if one becomes private, the stored contract is deleted.
+
 ## Reading the file
 
 `parseContractText` (in `packages/engine`) reads the bytes of the file, and

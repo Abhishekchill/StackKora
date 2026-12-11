@@ -12,7 +12,7 @@ const SECRET = 'webhook-secret-canary-0123456789abcdef';
 const sign = (body: Buffer | string, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 const SHA = 'b'.repeat(40);
 
-const prPayload = (extra: object = {}) => ({ action: 'opened', repository: { id: 7, private: false, default_branch: 'main' }, pull_request: { number: 12 }, ...extra });
+const prPayload = (extra: object = {}) => ({ action: 'opened', repository: { id: 7, private: false, default_branch: 'main' }, pull_request: { number: 12 }, installation: { id: 5 }, ...extra });
 
 dbDescribe('the webhook receiver', () => {
   let testDb: TestDatabase;
@@ -89,7 +89,7 @@ dbDescribe('the webhook receiver', () => {
     });
 
     it('verifies the raw bytes: odd spacing and unicode are accepted, a re-serialised signature is not', async () => {
-      const odd = `{ "action" : "opened",\n "repository":{"id":7,"private":false},"pull_request":{"number":12,"title":"café \u{1F600}"} }`;
+      const odd = `{ "action" : "opened",\n "repository":{"id":7,"private":false},"installation":{"id":5},"pull_request":{"number":12,"title":"café \u{1F600}"} }`;
       expect((await send(null, { body: odd })).statusCode).toBe(202);
       const tidy = JSON.stringify(JSON.parse(odd));
       expect((await send(null, { body: odd, signature: sign(tidy) })).statusCode).toBe(401);
@@ -167,7 +167,7 @@ dbDescribe('the webhook receiver', () => {
       const res = await send(prPayload({ pull_request: { number: 12, title: 'TITLE-CANARY', body: 'BODY-CANARY' } }), { delivery });
       expect(res.statusCode).toBe(202);
       expect(res.json()).toEqual({ status: 'queued' });
-      expect(await jobs()).toEqual([{ kind: 'pr', repositoryId: 7, prNumber: 12 }]);
+      expect(await jobs()).toEqual([{ kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 12 }]);
       expect(await deliveries()).toEqual([delivery]);
       expect((await sql<{ event: string }>`select event from webhook_deliveries`.execute(db)).rows).toEqual([{ event: 'pull_request' }]);
     });
@@ -175,12 +175,12 @@ dbDescribe('the webhook receiver', () => {
     it('turns each event we use into its job', async () => {
       const repository = { id: 7, private: false, default_branch: 'main' };
       const cases: [string, unknown, unknown][] = [
-        ['pull_request_review', { action: 'submitted', repository, pull_request: { number: 3 } }, { kind: 'pr', repositoryId: 7, prNumber: 3 }],
-        ['pull_request', prPayload({ action: 'review_requested' }), { kind: 'pr', repositoryId: 7, prNumber: 12 }],
-        ['check_run', { action: 'completed', repository, check_run: { head_sha: SHA } }, { kind: 'commit', repositoryId: 7, sha: SHA }],
-        ['status', { repository, sha: SHA }, { kind: 'commit', repositoryId: 7, sha: SHA }],
-        ['issues', { action: 'closed', repository, issue: { number: 4 } }, { kind: 'issue', repositoryId: 7, issueNumber: 4 }],
-        ['push', { ref: 'refs/heads/main', repository }, { kind: 'contract', repositoryId: 7 }],
+        ['pull_request_review', { action: 'submitted', installation: { id: 5 }, repository, pull_request: { number: 3 } }, { kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 3 }],
+        ['pull_request', prPayload({ action: 'review_requested' }), { kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 12 }],
+        ['check_run', { action: 'completed', installation: { id: 5 }, repository, check_run: { head_sha: SHA } }, { kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA }],
+        ['status', { installation: { id: 5 }, repository, sha: SHA }, { kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA }],
+        ['issues', { action: 'closed', installation: { id: 5 }, repository, issue: { number: 4 } }, { kind: 'issue', installationId: 5, repositoryId: 7, issueNumber: 4 }],
+        ['push', { ref: 'refs/heads/main', installation: { id: 5 }, repository }, { kind: 'contract', installationId: 5, repositoryId: 7 }],
         ['installation', { action: 'created', installation: { id: 5 }, repositories: [{ id: 7, private: false }] }, { kind: 'installation', installationId: 5, action: 'created', repositoryIds: [7] }],
       ];
       for (const [event, payload, expected] of cases) {

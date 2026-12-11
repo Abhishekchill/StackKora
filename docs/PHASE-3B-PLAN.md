@@ -165,13 +165,52 @@ check run, write a file, or comment. With `--write`, the write token creates a c
 
 ### Step 4. Contract from the default branch
 
-Build: read `.github/stackkora.yml` from the default branch only, with the size, YAML and tag limits that
-`validate` already enforces. An invalid contract is reported to maintainers; the last valid one keeps running.
+Built 11 December 2026 (decision 35). `packages/github/src/contractFile.ts` reads, `apps/server/src/contract.ts`
+decides and stores (`refreshContract`), `apps/server/src/forget.ts` deletes. Migration `0002` adds
+`repositories.contract_yaml` and `contract_etag`.
 
-Proves:
-- A PR that edits the contract does not change the rules applied to it.
-- A missing contract file means the repository is not set up (nothing is evaluated), not "all defaults".
-- A broken contract keeps the last valid version and shows the error. It never falls back to defaults silently.
+**Reading.** `GET /repos/{owner}/{repo}/contents/.github/stackkora.yml` with the `read` token and **no `ref`**, so
+GitHub answers from the default branch and a pull request cannot change its own rules. The stored ETag is sent;
+a `304` reads nothing more. The bytes go to `parseContractText`, the reader `validate` uses, so the limits are
+the same. The contents API reads *through* a symlink to a file of the repository, so after any `200` the git
+tree of the default branch is read as well: the mode at `.github` and `.github/stackkora.yml` says whether it is
+a symlink, and the blob id must match, or the read is repeated (a push came between).
+
+**Every refresh first asks whether the repository is still public** (`GET /installation/repositories` with the
+repository's token). If it is private, or does not say, nothing is read, the stored contract is cleared and
+nothing is evaluated. The same call creates and updates the `installations` and `repositories` rows.
+
+| GitHub answers | Stored | Evaluation uses |
+| --- | --- | --- |
+| A new valid file | text, blob sha as version, ETag; error cleared | the new contract |
+| 304 | unchanged | the stored state |
+| A broken file (also a symlink, folder, submodule, or over 32 KiB), a valid one before | error, ETag; the last valid text stays | the last valid contract |
+| A broken file, none before | error, ETag | nothing: not set up |
+| No file (404) | contract, version, ETag, error cleared | nothing: not set up (deleting turns the repository off) |
+| Private repository | contract, version, ETag, error cleared | nothing |
+| 403, 5xx, network error | unchanged | nothing: the call fails and the job is retried |
+
+**Reporting.** `contract_error` holds the parser's messages (line and column, never the file's text); the log
+holds the repository id and the number of problems. Observe mode posts nothing to GitHub (decision 28), so a
+maintainer sees the error in the observe report (step 7) and, from step 8, in a check run.
+
+**Wiring is step 6.** Repository jobs now carry `installationId`. No worker runs yet: step 6 starts it, calls
+`refreshContract` before every evaluation and on `contract` jobs, calls `forgetInstallation` (and
+`auth.forget`) when the app is uninstalled and `forgetRepositories` when repositories are removed, and its
+hourly repair job refreshes every repository, because a repository that turns private sends us no event we use.
+
+Known limit: replacing the file with a symlink to a file with **exactly the same bytes** gives the same ETag, so
+it is noticed only when those bytes change. The rules applied are identical until then.
+
+Proves (tests in `packages/github/test/contractFile.test.ts` and `apps/server/test/contract.test.ts`):
+- No request carries a `ref`.
+- Each row of the table, against a real database; broken, then 304, then fixed.
+- A repository that turned private is not read and loses its stored contract; one never seen gets no row.
+- Uninstall and removal delete the contract, pull requests and evaluations (inside a purge transaction).
+- The file's text and the token appear in no log line or error.
+
+**Live check** (run by the owner): `scripts/live-check-contract.ts`, against a scratch database, after each change
+to the sandbox's contract: valid, broken, symlink, deleted.
 
 ### Step 5. Facts for a live PR
 

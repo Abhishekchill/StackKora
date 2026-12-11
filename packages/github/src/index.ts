@@ -8,3 +8,5 @@ export { readSample } from './doctor.ts';
 export type { Sample } from './doctor.ts';
 export { AppAuthError, GitHubAppAuth, PERMISSIONS, signAppJwt } from './appAuth.ts';
 export type { AppAuthOptions, PermissionSet, Target } from './appAuth.ts';
+export { ContractReadError, readContractFile, readRepository } from './contractFile.ts';
+export type { ContractFile, Repository } from './contractFile.ts';

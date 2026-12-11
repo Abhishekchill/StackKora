@@ -65,14 +65,14 @@ dbDescribe('a connection that the database closes', () => {
       await workEvaluations(boss, async (job) => {
         seen.push(job);
       });
-      await enqueueEvaluation(boss, { kind: 'contract', repositoryId: 1 });
+      await enqueueEvaluation(boss, { kind: 'contract', installationId: 1, repositoryId: 1 });
       await until('the first job', () => seen.length >= 1);
       await terminateOthers();
       await until('the queue to log the loss', () => logs.length >= 1);
       expect(logs[0]).toMatch(/job queue lost a database connection/);
       await until('the queue to work again', async () => {
         try {
-          await enqueueEvaluation(boss, { kind: 'contract', repositoryId: 2 });
+          await enqueueEvaluation(boss, { kind: 'contract', installationId: 1, repositoryId: 2 });
           return true;
         } catch {
           return false;

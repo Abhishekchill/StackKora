@@ -21,8 +21,14 @@ const publicIds = (repos: z.infer<typeof listed> | undefined): number[] => (repo
 
 type Spec = { actions: ReadonlySet<string> | null; route: (payload: unknown, action: string | null) => Routed };
 
+/** The installation an App's event came through: a token cannot be asked for without it. */
+const installationOf = z.object({ installation: z.object({ id }) });
+
+/** A job before the installation is added to it. */
+type Unplaced = { [K in Job['kind']]: Omit<Extract<Job, { kind: K }>, 'installationId'> }[Exclude<Job['kind'], 'installation'>];
+
 /** An event of one repository. Only a repository that says `private: false` is used (decision 29). */
-function repoEvent<S extends z.ZodType<{ repository: Repository }>>(actions: string[] | null, schema: S, toJob: (data: z.infer<S>, repo: Repository) => Job | null): Spec {
+function repoEvent<S extends z.ZodType<{ repository: Repository }>>(actions: string[] | null, schema: S, toJob: (data: z.infer<S>, repo: Repository) => Unplaced | null): Spec {
   return {
     actions: actions && new Set(actions),
     route(payload, action) {
@@ -31,7 +37,10 @@ function repoEvent<S extends z.ZodType<{ repository: Repository }>>(actions: str
       const repo = parsed.data.repository;
       if (repo.private !== false) return { outcome: 'ignored', reason: 'private' };
       const job = toJob(parsed.data, repo);
-      return job === null ? { outcome: 'ignored', reason: 'branch' } : { outcome: 'job', job, action, repositoryId: repo.id };
+      if (job === null) return { outcome: 'ignored', reason: 'branch' };
+      const placed = installationOf.safeParse(payload);
+      if (!placed.success) return { outcome: 'malformed' };
+      return { outcome: 'job', job: { ...job, installationId: placed.data.installation.id }, action, repositoryId: repo.id };
     },
   };
 }
@@ -50,7 +59,7 @@ function installationEvent<S extends z.ZodType<{ installation: { id: number } }>
 }
 
 const pr = z.object({ repository, pull_request: z.object({ number: id }) });
-const prJob = (d: z.infer<typeof pr>, repo: Repository): Job => ({ kind: 'pr', repositoryId: repo.id, prNumber: d.pull_request.number });
+const prJob = (d: z.infer<typeof pr>, repo: Repository): Unplaced => ({ kind: 'pr', repositoryId: repo.id, prNumber: d.pull_request.number });
 
 /** event name -> what we do with it. Any event or action not listed here is ignored. */
 const SPECS = new Map<string, Spec>([

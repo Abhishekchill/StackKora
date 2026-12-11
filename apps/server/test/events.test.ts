@@ -4,8 +4,9 @@ import { jobKey } from '../src/queue.ts';
 
 const SHA = 'a'.repeat(40);
 const repo = (extra: object = {}) => ({ id: 7, private: false, default_branch: 'main', ...extra });
-const job = (event: string, payload: unknown) => {
-  const routed = routeEvent(event, payload);
+/** Every repository event of an App names its installation; installation events carry their own. */
+const job = (event: string, payload: object) => {
+  const routed = routeEvent(event, { installation: { id: 5 }, ...payload });
   if (routed.outcome !== 'job') throw new Error(`expected a job, got ${JSON.stringify(routed)}`);
   return routed;
 };
@@ -14,13 +15,13 @@ describe('pull request events', () => {
   for (const action of ['opened', 'reopened', 'synchronize', 'edited', 'ready_for_review', 'converted_to_draft', 'closed', 'labeled', 'unlabeled', 'review_requested', 'review_request_removed']) {
     it(`pull_request ${action} becomes a pr job`, () => {
       expect(job('pull_request', { action, repository: repo(), pull_request: { number: 12 } })).toEqual({
-        outcome: 'job', job: { kind: 'pr', repositoryId: 7, prNumber: 12 }, action, repositoryId: 7,
+        outcome: 'job', job: { kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 12 }, action, repositoryId: 7,
       });
     });
   }
   for (const action of ['submitted', 'dismissed']) {
     it(`pull_request_review ${action} becomes a pr job`, () => {
-      expect(job('pull_request_review', { action, repository: repo(), pull_request: { number: 3 } }).job).toEqual({ kind: 'pr', repositoryId: 7, prNumber: 3 });
+      expect(job('pull_request_review', { action, repository: repo(), pull_request: { number: 3 } }).job).toEqual({ kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 3 });
     });
   }
   it('ignores other actions of these events', () => {
@@ -38,11 +39,11 @@ describe('pull request events', () => {
 
 describe('commit and issue events', () => {
   it('check_run completed, workflow_run requested or completed, and status become commit jobs', () => {
-    expect(job('check_run', { action: 'completed', repository: repo(), check_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', repositoryId: 7, sha: SHA });
-    expect(job('workflow_run', { action: 'requested', repository: repo(), workflow_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', repositoryId: 7, sha: SHA });
-    expect(job('workflow_run', { action: 'completed', repository: repo(), workflow_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', repositoryId: 7, sha: SHA });
+    expect(job('check_run', { action: 'completed', repository: repo(), check_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA });
+    expect(job('workflow_run', { action: 'requested', repository: repo(), workflow_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA });
+    expect(job('workflow_run', { action: 'completed', repository: repo(), workflow_run: { head_sha: SHA } }).job).toEqual({ kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA });
     const status = job('status', { repository: repo(), sha: SHA });
-    expect(status.job).toEqual({ kind: 'commit', repositoryId: 7, sha: SHA });
+    expect(status.job).toEqual({ kind: 'commit', installationId: 5, repositoryId: 7, sha: SHA });
     expect(status.action).toBeNull();
   });
   it('ignores the other actions of check_run and workflow_run', () => {
@@ -51,13 +52,13 @@ describe('commit and issue events', () => {
   });
   it('refuses a sha that is not a sha', () => {
     for (const head_sha of ['abc', 'abcd', 'a'.repeat(10), 'a'.repeat(39), 'a'.repeat(65), 'A'.repeat(40), `${SHA}\n`, 'g'.repeat(40), 5]) {
-      expect(routeEvent('check_run', { action: 'completed', repository: repo(), check_run: { head_sha } }).outcome).toBe('malformed');
+      expect(routeEvent('check_run', { action: 'completed', installation: { id: 5 }, repository: repo(), check_run: { head_sha } }).outcome).toBe('malformed');
     }
-    expect(routeEvent('check_run', { action: 'completed', repository: repo(), check_run: { head_sha: 'a'.repeat(64) } }).outcome).toBe('job');
+    expect(routeEvent('check_run', { action: 'completed', installation: { id: 5 }, repository: repo(), check_run: { head_sha: 'a'.repeat(64) } }).outcome).toBe('job');
   });
   for (const action of ['labeled', 'unlabeled', 'closed', 'reopened', 'deleted', 'transferred']) {
     it(`issues ${action} becomes an issue job`, () => {
-      expect(job('issues', { action, repository: repo(), issue: { number: 9 } }).job).toEqual({ kind: 'issue', repositoryId: 7, issueNumber: 9 });
+      expect(job('issues', { action, repository: repo(), issue: { number: 9 } }).job).toEqual({ kind: 'issue', installationId: 5, repositoryId: 7, issueNumber: 9 });
     });
   }
   it('ignores issues opened, edited and assigned', () => {
@@ -67,8 +68,8 @@ describe('commit and issue events', () => {
 
 describe('push', () => {
   it('is a contract trigger only on the default branch', () => {
-    expect(job('push', { ref: 'refs/heads/main', repository: repo() }).job).toEqual({ kind: 'contract', repositoryId: 7 });
-    expect(job('push', { ref: 'refs/heads/trunk', repository: repo({ default_branch: 'trunk' }) }).job).toEqual({ kind: 'contract', repositoryId: 7 });
+    expect(job('push', { ref: 'refs/heads/main', repository: repo() }).job).toEqual({ kind: 'contract', installationId: 5, repositoryId: 7 });
+    expect(job('push', { ref: 'refs/heads/trunk', repository: repo({ default_branch: 'trunk' }) }).job).toEqual({ kind: 'contract', installationId: 5, repositoryId: 7 });
     expect(routeEvent('push', { ref: 'refs/heads/feature', repository: repo() })).toEqual({ outcome: 'ignored', reason: 'branch' });
     expect(routeEvent('push', { ref: 'refs/tags/main', repository: repo() })).toEqual({ outcome: 'ignored', reason: 'branch' });
     expect(routeEvent('push', { ref: 'refs/heads/main', repository: repo({ default_branch: undefined }) })).toEqual({ outcome: 'ignored', reason: 'branch' });
@@ -112,11 +113,26 @@ describe('private repositories and unknown events', () => {
     }
   });
   it('is malformed when an id is missing, not a whole number, or not positive', () => {
-    expect(routeEvent('pull_request', { action: 'opened', repository: repo(), pull_request: {} }).outcome).toBe('malformed');
+    expect(routeEvent('pull_request', { action: 'opened', installation: { id: 5 }, repository: repo(), pull_request: {} }).outcome).toBe('malformed');
     for (const number of [0, -1, 1.5, '1', 2 ** 60]) {
-      expect(routeEvent('pull_request', { action: 'opened', repository: repo(), pull_request: { number } }).outcome, String(number)).toBe('malformed');
+      expect(routeEvent('pull_request', { action: 'opened', installation: { id: 5 }, repository: repo(), pull_request: { number } }).outcome, String(number)).toBe('malformed');
     }
-    expect(routeEvent('pull_request', { action: 'opened', repository: repo({ id: 0 }), pull_request: { number: 1 } }).outcome).toBe('malformed');
+    expect(routeEvent('pull_request', { action: 'opened', installation: { id: 5 }, repository: repo({ id: 0 }), pull_request: { number: 1 } }).outcome).toBe('malformed');
+  });
+});
+
+describe('the installation of a repository event', () => {
+  const event = { action: 'opened', repository: repo(), pull_request: { number: 1 } };
+  it('is required: without it no token can be asked for', () => {
+    expect(routeEvent('pull_request', event).outcome).toBe('malformed');
+    for (const installation of [{}, { id: 0 }, { id: '5' }, null]) expect(routeEvent('pull_request', { ...event, installation }).outcome).toBe('malformed');
+  });
+  it('is the one the event names', () => {
+    expect(job('pull_request', { ...event, installation: { id: 77 } }).job).toMatchObject({ installationId: 77 });
+  });
+  it('does not make a private repository or another branch malformed: those are dropped first', () => {
+    expect(routeEvent('pull_request', { ...event, repository: repo({ private: true }) })).toEqual({ outcome: 'ignored', reason: 'private' });
+    expect(routeEvent('push', { ref: 'refs/heads/feature', repository: repo() })).toEqual({ outcome: 'ignored', reason: 'branch' });
   });
 });
 
@@ -135,8 +151,8 @@ describe('what a job may hold', () => {
 
 describe('jobKey', () => {
   it('is the repository for repository jobs and the installation for installation jobs', () => {
-    expect(jobKey({ kind: 'pr', repositoryId: 7, prNumber: 1 })).toBe('7');
-    expect(jobKey({ kind: 'contract', repositoryId: 7 })).toBe('7');
+    expect(jobKey({ kind: 'pr', installationId: 5, repositoryId: 7, prNumber: 1 })).toBe('7');
+    expect(jobKey({ kind: 'contract', installationId: 5, repositoryId: 7 })).toBe('7');
     expect(jobKey({ kind: 'installation', installationId: 7, action: 'created', repositoryIds: [] })).toBe('installation-7');
   });
 });
